@@ -25,6 +25,8 @@
 }
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" crossorigin>
+<link rel="preload" href="https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/studio_small_09_1k.hdr" as="fetch" crossorigin>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400..700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
@@ -156,6 +158,8 @@ a:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
 .rail-bar { height: 1px; margin-top: 26px; background: var(--line); }
 .rail-bar i { display: block; height: 1px; background: var(--white); transform-origin: left; transform: scaleX(0); }
 
+.step .col > *, .sheet-head, .sheet-grid > div, .big-link, .contact .label { will-change: transform, opacity; }
+
 /* Demos */
 .demo { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line); pointer-events: auto; text-shadow: none; }
 .demo .tag { margin-bottom: 10px; color: var(--mute); font: 400 11px/1.4 var(--mono); text-transform: uppercase; letter-spacing: .08em; }
@@ -234,7 +238,7 @@ footer { margin-top: clamp(64px, 9vw, 112px); padding-top: 16px; border-top: 1px
   position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: #07080d; color: var(--white); cursor: pointer;
   -webkit-mask: radial-gradient(circle at 50% 50%, transparent var(--hole, -2px), #000 calc(var(--hole, -2px) + 1px));
   mask: radial-gradient(circle at 50% 50%, transparent var(--hole, -2px), #000 calc(var(--hole, -2px) + 1px));
-  animation: boot-bail .01s 6s forwards;
+  animation: boot-bail .01s 10s forwards;
 }
 @keyframes boot-bail { to { visibility: hidden; } }
 .boot-ring { position: absolute; left: 50%; top: 50%; width: var(--d, 186px); height: var(--d, 186px); transform: translate(-50%, -50%) rotate(-90deg); overflow: visible; }
@@ -574,20 +578,28 @@ footer { margin-top: clamp(64px, 9vw, 112px); padding-top: 16px; border-top: 1px
   const done = () => { el.remove(); root.style.overflow = ''; };
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) { window.BOOT_END = 0; done(); return; }
   const freq = document.getElementById('boot-freq'), wave = document.getElementById('boot-wave'), fade = [...el.querySelectorAll('.boot-core, .boot-cap')];
-  const RUN = 1700, OPEN = 900, F0 = 10.001410;
-  let start = performance.now();
-  window.BOOT_END = start + RUN;   // when the reveal begins; the page's own entrances wait for it
+  const MIN = 1500, OPEN = 1100, CAP = 8000, F0 = 10.001410;
+  const start = performance.now();
+  let shown = 0, openAt = 0, prev = start;
+  window.BOOT_END = Infinity;   // the page's own entrances wait for the reveal
   root.style.overflow = 'hidden';
-  el.addEventListener('pointerdown', () => { const now = performance.now(); if (now - start < RUN) { start = now - RUN; window.BOOT_END = now; } });   // click to skip
+  el.addEventListener('pointerdown', () => { if (!openAt) shown = 1; });   // click to skip
   (function frame(now) {
-    const t = now - start, e = 1 - Math.pow(1 - Math.min(1, t / RUN), 3);
+    const t = now - start, dt = Math.min(0.05, (now - prev) / 1000), g = window;
+    prev = now;
+    // loading stages reported by the 3D module; without WebGL (or a CDN that never answers) the cap opens anyway
+    const prog = g.GL_FAILED || t > CAP ? 1 : 0.15 * !!g.GL_STARTED + 0.25 * !!g.GL_BUILT + 0.3 * !!g.GL_COMPILED + 0.3 * !!g.GL_HDR;
+    const target = Math.min(1 - Math.pow(1 - Math.min(1, t / MIN), 3), 0.08 + 0.92 * prog);
+    if (!openAt) shown += (target - shown) * (1 - Math.exp(-dt * 5));
+    if (!openAt && shown > 0.996) { shown = 1; openAt = now; g.BOOT_END = now; }
+    const e = shown;
     el.style.setProperty('--off', (100 * (1 - e)).toFixed(2));
     freq.textContent = (F0 * e).toFixed(6);
     let pts = '';
     for (let i = 0; i <= 60; i++) pts += `${i * 2},${(15 + Math.sin(i * 0.55 - now / 90) * 12 * e * e).toFixed(2)} `;
     wave.setAttribute('points', pts);
-    if (t > RUN) {
-      const q = Math.min(1, (t - RUN) / OPEN), hole = (Math.hypot(innerWidth, innerHeight) / 2 + 20) * q * q * (3 - 2 * q);
+    if (openAt) {
+      const q = Math.min(1, (now - openAt) / OPEN), hole = (Math.hypot(innerWidth, innerHeight) / 2 + 20) * q * q * (3 - 2 * q);
       el.style.setProperty('--hole', `${hole.toFixed(1)}px`);
       el.style.setProperty('--d', `${Math.max(186, hole * 2 + 6).toFixed(1)}px`);   // the ring becomes the edge of the opening
       fade.forEach(f => { f.style.opacity = Math.max(0, 1 - q * 4); });
@@ -698,8 +710,7 @@ footer { margin-top: clamp(64px, 9vw, 112px); padding-top: 16px; border-top: 1px
       st.opacity = (a * (1 - b)).toFixed(3);
       const [ix, iy, ox, oy] = FX[m.fx], D = m.big ? 90 : 56, zoom = m.fx === 'zoom' ? 0.86 + 0.14 * a + 0.12 * b : 1;
       st.transform = `translate3d(${((1 - a) * ix * D * 1.6 + b * ox * 90).toFixed(1)}px,${((1 - a) * iy * D + b * oy * 60).toFixed(1)}px,0) scale(${zoom.toFixed(3)})`;
-      st.filter = b > 0.01 ? `blur(${(b * 6).toFixed(1)}px)` : '';
-      if (m.big && m.fx === 'up') st.clipPath = a < 0.999 ? `inset(0 0 ${((1 - a) * 100).toFixed(1)}% 0)` : '';   // headlines emerge from behind a line
+
     });
   }
 
@@ -826,7 +837,7 @@ footer { margin-top: clamp(64px, 9vw, 112px); padding-top: 16px; border-top: 1px
     if (bi >= 0 && bi < 5 && bu > 0 && bu < 1) {
       const [ang, dx, dy] = [[90, 1, 0], [0, 0, -1], [270, -1, 0], [180, 0, 1], [45, 1, -1]][bi], k = (bu * 2 - 1) * 110;
       wipe.style.opacity = 1;
-      wipe.style.background = `linear-gradient(${ang}deg, rgb(11 23 64 / 0) 20%, rgb(15 34 102 / .85) 42%, rgb(47 79 224 / .9) 50%, rgb(15 34 102 / .85) 58%, rgb(11 23 64 / 0) 80%)`;
+      if (wipe.dataset.b != bi) wipe.dataset.b = bi, wipe.style.background = `linear-gradient(${ang}deg, rgb(11 23 64 / 0) 20%, rgb(15 34 102 / .85) 42%, rgb(47 79 224 / .9) 50%, rgb(15 34 102 / .85) 58%, rgb(11 23 64 / 0) 80%)`;
       wipe.style.transform = `translate3d(${dx * k}%,${dy * k}%,0)`;
     } else wipe.style.opacity = 0;
     // timeline: vertical scroll drives the cards sideways
@@ -876,9 +887,9 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 (() => {
   const host = document.getElementById('gl'), S = window.S;
   let renderer;
-  try { renderer = new THREE.WebGLRenderer({ antialias: true }); } catch (e) { return; }
+  try { renderer = new THREE.WebGLRenderer({ antialias: true }); } catch (e) { window.GL_FAILED = true; return; }
   // the canvas is opaque so glass can refract what is behind it; the giant word and scope trace are redrawn inside the scene
-  S.gl = true;
+  S.gl = window.GL_STARTED = true;
   document.getElementById('scope').hidden = true;
   const DPR = Math.min(window.devicePixelRatio || 1, 1.5);
   renderer.setPixelRatio(DPR);
@@ -905,8 +916,10 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
   new RGBELoader().load('https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/studio_small_09_1k.hdr', tex => {
     tex.mapping = THREE.EquirectangularReflectionMapping;
     scene.environment = pmrem.fromEquirectangular(tex).texture;
+    window.GL_HDR = true;
     tex.dispose();
-  }, undefined, () => {});   // on failure the built studio simply stays
+  }, undefined, () => { window.GL_HDR = true; });   // on failure the built studio simply stays
+  setTimeout(() => { window.GL_HDR = true; }, 5000);   // a slow connection doesn't hold the intro forever
   const key = new THREE.DirectionalLight(0xfff3e6, 2.0);
   key.position.set(2.5, 6, 3.5);
   key.castShadow = true;
@@ -1330,6 +1343,12 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
   const clock = new THREE.Clock(), look = new THREE.Vector3(), v3 = new THREE.Vector3();
   const c01 = v => Math.min(1, Math.max(0, v)), smooth = v => { v = c01(v); return v * v * (3 - 2 * v); }, out3 = v => 1 - Math.pow(1 - c01(v), 3);
   let prevT = 0, vis0 = 0, ps = S.p, ft = 1 / 60, fc = 0;
+
+  // compile every material now, so no object stutters the first time it scrolls into view
+  window.GL_BUILT = true;
+  objs.forEach(o => { o.visible = true; });
+  const compiled = () => { window.GL_COMPILED = true; };
+  (renderer.compileAsync ? renderer.compileAsync(scene, camera) : Promise.resolve(renderer.compile(scene, camera))).then(compiled, compiled);
 
   renderer.setAnimationLoop(() => {
     if (!visible) return;
