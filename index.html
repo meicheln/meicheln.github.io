@@ -77,8 +77,8 @@ a:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
   content: ""; position: absolute; inset: 0; z-index: 4; pointer-events: none; opacity: .07; mix-blend-mode: overlay;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
-#gl { position: absolute; inset: 0; z-index: 3; cursor: grab; touch-action: pan-y; }
-#gl:active { cursor: grabbing; }
+#gl { position: absolute; inset: 0; z-index: 3; }
+#seq { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; pointer-events: none; }
 #gl canvas { display: block; width: 100%; height: 100%; }
 .chrome { position: absolute; inset: 0 0 auto; z-index: 4; pointer-events: none; }
 .chrome .wrap { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding-block: 22px; }
@@ -294,6 +294,7 @@ footer { margin-top: clamp(64px, 9vw, 112px); padding-top: 16px; border-top: 1px
     </div>
     <canvas id="scope" aria-hidden="true"></canvas>
     <div id="gl" aria-hidden="true"></div>
+    <canvas id="seq" aria-hidden="true"></canvas>
     <div id="tags"></div>
     <div id="wipe" aria-hidden="true"></div>
     <div class="chrome">
@@ -360,7 +361,7 @@ footer { margin-top: clamp(64px, 9vw, 112px); padding-top: 16px; border-top: 1px
         <li><a class="src" href="https://github.com/meicheln/stocksense" target="_blank" rel="noopener">github.com/meicheln/stocksense ↗</a></li>
       </ul>
       <div class="demo">
-        <div class="tag">Try it · watch the phone</div>
+        <div class="tag">Try it · replay the backtest</div>
         <div class="row">
           <button class="btn" id="replay" type="button">Replay 10 years</button>
           <div class="out">return <b id="ret">−96.3%</b></div>
@@ -570,7 +571,7 @@ footer { margin-top: clamp(64px, 9vw, 112px); padding-top: 16px; border-top: 1px
     const t = now - start, dt = Math.min(0.05, (now - prev) / 1000), g = window;
     prev = now;
     // loading stages reported by the 3D module; without WebGL (or a CDN that never answers) the cap opens anyway
-    const prog = g.GL_FAILED || t > CAP ? 1 : 0.15 * !!g.GL_STARTED + 0.25 * !!g.GL_BUILT + 0.3 * !!g.GL_COMPILED + 0.3 * !!g.GL_HDR;
+    const prog = g.GL_FAILED || t > CAP ? 1 : 0.15 * !!g.GL_STARTED + 0.25 * !!g.GL_BUILT + 0.3 * !!g.SEQ_READY + 0.3 * !!g.GL_HDR;
     const target = Math.min(1 - Math.pow(1 - Math.min(1, t / MIN), 3), 0.08 + 0.92 * prog);
     if (!openAt) shown += (target - shown) * (1 - Math.exp(-dt * 5));
     if (!openAt && shown > 0.996) { shown = 1; openAt = now; g.BOOT_END = now; }
@@ -849,18 +850,167 @@ footer { margin-top: clamp(64px, 9vw, 112px); padding-top: 16px; border-top: 1px
   })(performance.now());
 })();
 </script>
+<script>
+// the objects: Cycles renders (portfolio-render/render.py), one frame sequence per object, picked by scroll and
+// placed where the 3D camera used to put them; the WebGL scene behind keeps the backdrop, trace, dust and trails
+(() => {
+  const S = window.S, $ = id => document.getElementById(id);
+  // one camera shot per scroll panel: distance, yaw, pitch, where the object sits on screen (sx, sy in half-screens), look height
+  const SHOTS = [
+    { d: 7.2, yaw: -0.35, pitch: 0.07, sx: 0.36, sy: 0.04, ty: 0 },     // intro
+    { d: 6.4, yaw: 0.55, pitch: 0.12, sx: -0.38, sy: 0.02, ty: 0 },     // QCM, wide from the other side
+    { d: 3.8, yaw: 0.16, pitch: 0.02, sx: 0.38, sy: 0, ty: 0.42 },      // macro on the electrode
+    { d: 6.8, yaw: -0.7, pitch: -0.1, sx: 0.36, sy: 0, ty: 0 },         // StockSense from a low angle
+    { d: 5.6, yaw: 0.1, pitch: 0, sx: -0.36, sy: 0, ty: 0 },            // the screen head-on
+    { d: 7.6, yaw: 0.5, pitch: -0.04, sx: 0, sy: 0.34, ty: 0 },         // Rutin's stopwatch, three-quarter
+    { d: 6.6, yaw: -0.22, pitch: 0.06, sx: 0.4, sy: 0, ty: 0.1 },       // the dial, closer
+    { d: 7.6, yaw: 0.35, pitch: 0.3, sx: -0.42, sy: 0, ty: 0 },         // the galon from above
+    { d: 5.8, yaw: -0.3, pitch: 0.05, sx: 0.36, sy: 0, ty: -0.1 },      // macro on the label
+    { d: 6.4, yaw: 1.2, pitch: 0.1, sx: 0, sy: 0.24, ty: 0 },           // the coin nearly edge-on
+    { d: 5.8, yaw: 0.18, pitch: 0, sx: -0.36, sy: 0, ty: 0 },           // the coin's face
+    { d: 12.5, yaw: 0, pitch: 0.1, sx: 0, sy: 0.16, ty: 0 },            // line-up
+  ];
+  // each object owns a stretch of panels, and arrives and leaves its own way
+  const RANGE = [[0, 2.5], [2.5, 4.5], [4.5, 6.5], [6.5, 8.5], [8.5, 10.5]];
+  const ENTER = [[0, 0, -9], [0, -5.5, 0], [-9, 0, 0], [0, 6.5, 0], [9, 0, 0]];      // from depth, from below, sliding in, dropping, rolling in
+  const EXIT = [[4.5, 0.6, 6], [0, 6, 0], [9, 0, 0], [0, -6.5, 0], [0, 0, 0]];       // past the camera, up, sliding off, sinking
+  const SLOTS_W = [[-4.2, 0], [-2.1, 0], [0, 0], [2.1, 0], [4.2, 0]], SLOTS_N = [[-1.3, 1.2], [0, 1.2], [1.3, 1.2], [-0.65, -1.0], [0.65, -1.0]];
+  window.STAGE = { SHOTS, RANGE, SLOTS_W, SLOTS_N };
+  const KEYS = ['qcm', 'stocksense', 'rutin', 'depot', 'trading'], N = 5, TAN = Math.tan(Math.PI / 12), AR = 1.6, LINEUP_D = 6;
+  const c01 = v => Math.min(1, Math.max(0, v)), smooth = v => { v = c01(v); return v * v * (3 - 2 * v); };
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const cv = $('seq'), cx = cv.getContext('2d');
+  let W = 1, H = 1, dpr = 1;
+  const size = () => { W = cv.clientWidth; H = cv.clientHeight; dpr = Math.min(devicePixelRatio || 1, 1.5); cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); };
+  new ResizeObserver(size).observe(cv); size();
+
+  // labels pinned to points on the objects; their screen positions per frame come from Blender (meta.json)
+  const tagBox = $('tags'), tags = [];
+  const tag = (obj, panel, text, o = {}) => {
+    const el = document.createElement(o.href ? 'a' : 'div');
+    el.className = `lbl${o.flip ? ' flip' : ''}${o.href ? ' name' : ''}`;
+    if (o.href) el.href = o.href; else el.setAttribute('aria-hidden', 'true');
+    el.innerHTML = o.href ? text : `<b></b><i></i><span>${text}</span>`;
+    tagBox.append(el);
+    tags.push({ el, obj, panel, li: tags.filter(t => t.obj === obj && !t.name).length, flip: o.flip, name: !!o.href, on: false });
+  };
+  tag(0, 2, 'Gold electrode', { flip: 1 });
+  tag(0, 2, 'AT-cut quartz · 10 MHz', { flip: 1 });
+  tag(0, 2, 'Spring-clip lead', { flip: 1 });
+  tag(1, 4, 'The loss, shown on purpose');
+  tag(1, 4, '3,572 backtested trades');
+  tag(2, 6, 'Rest timer from the program', { flip: 1 });
+  tag(2, 6, '517 checks, all passing', { flip: 1 });
+  tag(3, 8, 'One galon = 19 L', { flip: 1 });
+  tag(3, 8, 'Sealed cap', { flip: 1 });
+  tag(4, 10, 'A win pays 2R');
+  tag(4, 10, 'Break-even at 33.3%');
+  [['QCM sensor', '#qcm'], ['StockSense', '#stocksense'], ['Rutin', '#rutin'], ['Depot Air WA', '#depot'], ['Trading lab', '#trading']]
+    .forEach(([name, href], i) => tag(i, 11, name, { href }));
+
+  // frames load in passes (every 8th, then every 4th, 2nd, all), so a coarse sequence is ready almost at once
+  let meta = null;
+  const seqs = [], lineups = [];
+  function load(i) {
+    if (seqs[i]) return;
+    const n = meta[i].n, arr = seqs[i] = new Array(n).fill(null), order = [];
+    for (const st of [8, 4, 2, 1]) for (let j = 0; j < n; j += st) if (!order.includes(j)) order.push(j);
+    if (!order.includes(n - 1)) order.splice(1, 0, n - 1);
+    let k = 0, busy = 0, got = 0;
+    const first = Math.ceil(n / 8) + 1;
+    const next = () => {
+      while (busy < 4 && k < order.length) {
+        const j = order[k++], im = new Image();
+        busy++;
+        im.src = `frames/${i}/${String(j).padStart(3, '0')}.webp`;
+        im.decode().then(() => { arr[j] = im; if (++got >= first && i === 0) window.SEQ_READY = true; }, () => {}).finally(() => { busy--; next(); });
+      }
+    };
+    next();
+    const li = new Image(); li.src = `frames/${i}/lineup.webp`;
+    li.decode().then(() => { lineups[i] = li; }, () => {});
+  }
+  const near = (arr, j) => { for (let o = 0; o < arr.length; o++) { if (arr[j - o]) return j - o; if (arr[j + o]) return j + o; } return -1; };
+  fetch('frames/meta.json').then(r => r.json()).then(m => { meta = m; load(0); }).catch(() => { window.SEQ_READY = true; });
+  setTimeout(() => { window.SEQ_READY = true; }, 7000);   // never hold the intro on a slow connection
+
+  const mixAt = (p, key) => { const i0 = Math.min(SHOTS.length - 1, Math.floor(p)), i1 = Math.min(SHOTS.length - 1, i0 + 1), f = smooth(p - i0); return SHOTS[i0][key] + (SHOTS[i1][key] - SHOTS[i0][key]) * f; };
+  const draw = (im, x, y, h, a) => { if (!im || a < 0.004) return; cx.globalAlpha = a; cx.drawImage(im, x - h * AR / 2, y - h / 2, h * AR, h); };
+  let ps = S.p, prev = performance.now(), vis0 = 0;
+  (function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = Math.min(0.05, (now - prev) / 1000), m = reduce ? 0 : 1;
+    prev = now;
+    ps += (S.p - ps) * (reduce ? 1 : 1 - Math.exp(-dt * 7));   // glide toward the scroll position
+    if (Math.abs(S.p - ps) < 0.0005) ps = S.p;
+    S.ps = ps;
+    vis0 += ((now > (window.BOOT_END ?? Infinity) + 150 ? 1 : 0) - vis0) * (reduce ? 1 : 1 - Math.exp(-dt * 3.4));   // the first object waits for the intro to open
+    if (!meta) return;
+    const p = ps, narrow = W / H < 0.8;
+    RANGE.forEach(([a, b], i) => { if ((p > a - 1.5 && p < b + 0.5) || p > 9.5) load(i); });   // the object on screen and the next one
+    let d = mixAt(p, 'd');
+    if (narrow) d *= 1.5 + 0.2 * smooth((d - 3.5) / 2);   // phones need more distance, wide shots most of all
+    const sx = narrow ? 0 : mixAt(p, 'sx'), sy = narrow ? 0.34 : mixAt(p, 'sy');
+    const ox = W / 2 + sx * W / 2, oy = H / 2 - sy * H / 2, unit = H / (2 * d * TAN);   // pixels per scene unit at the object
+    const L = smooth((p - 10.5) / 0.5), sc = narrow ? 0.42 : 0.55, slots = narrow ? SLOTS_N : SLOTS_W;
+    const bob = m * Math.sin(now / 1000 * 0.9) * 0.03;
+    cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.clearRect(0, 0, W, H);
+    cx.imageSmoothingQuality = 'high';
+    const at = [];
+    for (let i = 0; i < N; i++) {
+      const [a, b] = RANGE[i], uin = i === 0 ? smooth(vis0) : smooth((p - a) / 0.4), uout = i === N - 1 ? 0 : smooth((p - (b - 0.4)) / 0.4);
+      const E = ENTER[i], X = EXIT[i], slot = slots[i];
+      let px = E[0] * (1 - uin) + X[0] * uout, py = E[1] * (1 - uin) + X[1] * uout, pz = E[2] * (1 - uin) + X[2] * uout;
+      let s = uin > 0.001 && uout < 0.999 ? 1 : 0, line = 0;
+      if (L > 0) {
+        if (i < N - 1) { px = slot[0]; py = slot[1]; pz = 0; s = sc * L; line = 1; }                 // earlier objects grow back in their slots
+        else { px += (slot[0] - px) * L; py += (slot[1] - py) * L; s = 1 + (sc - 1) * L; line = L; }   // the coin walks to its slot
+      }
+      if (s < 0.002 || !seqs[i]) continue;
+      const age = (now - (S.kick[KEYS[i]] || -1e9)) / 1000, kick = m * (age < 1.5 ? Math.sin(age * 9) * Math.exp(-age * 3.5) : 0);
+      py += bob * (1 - L) + kick * 0.08;
+      const k = d / Math.max(0.6, d - pz), x = ox + px * unit * k, y = oy - py * unit * k;
+      const n = meta[i].n, fj = c01((p - a) / (b - a)) * (n - 1), j0 = Math.floor(fj);
+      // a frame covers the vertical field of view at the distance it was rendered from
+      const h = H * (mixAt(a + (b - a) * fj / (n - 1), 'd') / d) * k * s;
+      if (line < 1) {
+        const arr = seqs[i], q0 = near(arr, j0), q1 = near(arr, Math.min(n - 1, j0 + 1));
+        draw(arr[q0], x, y, h, 1 - line);
+        if (q1 !== q0) draw(arr[q1], x, y, h, (1 - line) * (fj - j0));   // cross-fade toward the next frame
+        if (q0 >= 0) at[i] = { x, y, h, j: Math.round(fj), w: uin * (1 - uout) };
+      }
+      if (line > 0) draw(lineups[i], x, y, H * (LINEUP_D / d) * k * s, line);
+      if (L > 0) at[i] = { ...(at[i] || {}), nx: x, ny: y + 1.75 * s * unit * k };
+    }
+    cx.globalAlpha = 1;
+
+    tags.forEach(g => {
+      const o = at[g.obj], w = o ? c01(1 - Math.abs(p - g.panel) * 2.4) : 0;
+      if (w < 0.01 || (g.name ? o.nx === undefined : o.j === undefined)) { if (g.on) { g.el.style.opacity = 0; g.el.style.pointerEvents = 'none'; g.on = false; } return; }
+      let x, y;
+      if (g.name) { x = o.nx; y = o.ny; }
+      else { const [u, v] = meta[g.obj].labels[o.j][g.li]; x = o.x + (u - 0.5) * o.h * AR; y = o.y + (0.5 - v) * o.h; }
+      g.el.style.opacity = w.toFixed(2);
+      g.el.style.pointerEvents = g.name && w > 0.5 ? 'auto' : 'none';
+      g.w ??= g.el.offsetWidth;
+      if (!g.name) x = g.flip ? Math.max(x, g.w + 8) : Math.min(x, W - g.w - 8);   // keep the label on screen
+      g.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(${g.name ? '-50%' : g.flip ? '-100%' : '0'},-50%)`;
+      g.on = true;
+    });
+  })(performance.now());
+})();
+</script>
 <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }</script>
 <script type="module">
-// 3D: one photoreal object per project, lit by a real studio HDRI, with glass and water that refract the backdrop
+// 3D studio behind the rendered objects: ghost number, oscillator trace, dust, cursor ribbon, light trail
 import * as THREE from 'three';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 (() => {
   const host = document.getElementById('gl'), S = window.S;
   let renderer;
   try { renderer = new THREE.WebGLRenderer({ antialias: true }); } catch (e) { window.GL_FAILED = true; return; }
-  // the canvas is opaque so glass can refract what is behind it; the giant word and scope trace are redrawn inside the scene
+  // the giant word and scope trace are redrawn inside the scene, behind the rendered objects
   S.gl = window.GL_STARTED = true;
   document.getElementById('scope').hidden = true;
   const DPR = Math.min(window.devicePixelRatio || 1, 1.5);
@@ -868,8 +1018,6 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
   renderer.setClearColor(0x07080d);
   renderer.toneMapping = THREE.AgXToneMapping ?? THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.1;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.VSMShadowMap;
   host.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
@@ -894,10 +1042,6 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
   setTimeout(() => { window.GL_HDR = true; }, 5000);   // a slow connection doesn't hold the intro forever
   const key = new THREE.DirectionalLight(0xfff3e6, 2.0);
   key.position.set(2.5, 6, 3.5);
-  key.castShadow = true;
-  key.shadow.mapSize.set(1024, 1024);
-  key.shadow.radius = 8; key.shadow.blurSamples = 10; key.shadow.bias = -0.0004;
-  Object.assign(key.shadow.camera, { left: -6.5, right: 6.5, top: 6.5, bottom: -6.5, near: 1, far: 18 });
   const rim = new THREE.DirectionalLight(0xbfd0ff, 1.4); rim.position.set(-4, 2.5, -4); scene.add(rim);
 
   // backdrop: studio spotlight + the ghost number, painted to a texture so it shows through glass
@@ -933,281 +1077,10 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
   const trace = new THREE.Line(sgeo, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.14, depthWrite: false, toneMapped: false }));
   trace.position.z = -26; trace.frustumCulled = false; camera.add(trace);
 
-  // fine scratches: a roughness map shared by the metals, so nothing looks factory-perfect
-  const wear = (() => {
-    const c = document.createElement('canvas'); c.width = c.height = 512;
-    const x = c.getContext('2d');
-    x.fillStyle = '#c4c4c4'; x.fillRect(0, 0, 512, 512);
-    for (let i = 0; i < 2600; i++) {
-      const a = Math.random() * Math.PI, l = 6 + Math.random() * 40, px = Math.random() * 512, py = Math.random() * 512, v = 140 + Math.random() * 115 | 0;
-      x.strokeStyle = `rgba(${v},${v},${v},.4)`; x.lineWidth = 0.6;
-      x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(a) * l, py + Math.sin(a) * l); x.stroke();
-    }
-    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); return t;
-  })();
-
   const P = o => new THREE.MeshPhysicalMaterial(o);
-  const glass = o => P({ metalness: 0, roughness: 0.03, transmission: 1, ior: 1.5, thickness: 0.1, depthWrite: false, ...o });
-  const film = (color, opacity, extra = {}) => P({ color, metalness: 0, roughness: 0.04, clearcoat: 1, transparent: true, opacity, depthWrite: false, ...extra });
-  const M = {
-    gold: P({ color: 0xffc45a, metalness: 1, roughness: 0.32, roughnessMap: wear, envMapIntensity: 1.8 }),   // boosted: a dark studio turns plain gold brown
-    steel: P({ color: 0xe1e5ec, metalness: 1, roughness: 0.3, roughnessMap: wear }),
-    tin: P({ color: 0xc4c9d0, metalness: 1, roughness: 0.42, roughnessMap: wear }),
-    graphite: P({ color: 0x252932, metalness: 0.55, roughness: 0.34, roughnessMap: wear, clearcoat: 0.9, clearcoatRoughness: 0.08 }),
-    lens: P({ color: 0x07080c, metalness: 0.3, roughness: 0.05, clearcoat: 1 }),
-    cap: P({ color: 0x1f56e0, roughness: 0.3, roughnessMap: wear, clearcoat: 0.6 }),
-    seal: P({ color: 0x1a2a3a, roughness: 0.1, clearcoat: 1 }),
-    quartz: glass({ color: 0xf4f7ff, ior: 1.54, thickness: 0.06, iridescence: 0.5, iridescenceIOR: 1.3 }),
-    plastic: glass({ color: 0xdff1ff, thickness: 0.03, roughness: 0.07, side: THREE.DoubleSide }),
-    water: glass({ color: 0xcdeaff, ior: 1.33, thickness: 1.1, roughness: 0, attenuationColor: new THREE.Color(0x3aa6e8), attenuationDistance: 1.8 }),
-    coat: film(0xffffff, 0.2, { iridescence: 1, iridescenceIOR: 1.6 }),
-    bubble: film(0xffffff, 0.55),
-    sheen: film(0xffffff, 0.06),
-  };
-  const A = {};   // parts that move after they are built
   const mk = (geo, mat, parent, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
-  const V2 = (x, y) => new THREE.Vector2(x, y);
-  const canvasTex = c => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); return t; };
-  const lathe = (pts, n = 200) => new THREE.LatheGeometry(new THREE.SplineCurve(pts.map(([x, y]) => V2(x, y))).getPoints(n), 96);
-
-  function roundRect(w, h, r) {
-    const s = new THREE.Shape(), x0 = -w / 2, y0 = -h / 2, x1 = w / 2, y1 = h / 2;
-    s.moveTo(x0 + r, y0); s.lineTo(x1 - r, y0); s.quadraticCurveTo(x1, y0, x1, y0 + r);
-    s.lineTo(x1, y1 - r); s.quadraticCurveTo(x1, y1, x1 - r, y1);
-    s.lineTo(x0 + r, y1); s.quadraticCurveTo(x0, y1, x0, y1 - r);
-    s.lineTo(x0, y0 + r); s.quadraticCurveTo(x0, y0, x0 + r, y0);
-    return s;
-  }
-
-  function crystal() {
-    const g = new THREE.Group(), disc = (r, h) => new THREE.CylinderGeometry(r, r, h, 160).rotateX(Math.PI / 2);
-    mk(disc(1.05, 0.045), M.quartz, g).renderOrder = 3;
-    // keyhole electrodes (front tabs left, back tabs right) under a thin polymer coating
-    [[0.029, -1], [-0.029, 1]].forEach(([z, s]) => {
-      mk(disc(0.56, 0.012), M.gold, g, 0, 0, z);
-      mk(new RoundedBoxGeometry(0.52, 0.15, 0.012, 2, 0.005), M.gold, g, s * 0.76, 0, z);
-      mk(disc(0.6, 0.004), M.coat, g, 0, 0, z + Math.sign(z) * 0.009).renderOrder = 4;
-    });
-    [-1, 1].forEach(s => {
-      mk(new RoundedBoxGeometry(0.1, 0.36, 0.14, 3, 0.03), M.steel, g, s * 1.08, 0, 0);
-      const wire = new THREE.CatmullRomCurve3([[1.08, -0.12], [1.08, -0.85], [0.56, -1.35], [0.56, -2.2]].map(([x, y]) => new THREE.Vector3(s * x, y, 0)));
-      mk(new THREE.TubeGeometry(wire, 120, 0.032, 16), M.steel, g);
-      mk(new THREE.SphereGeometry(0.055, 24, 16), M.tin, g, s * 1.08, -0.17, 0);
-      mk(new THREE.CylinderGeometry(0.075, 0.075, 0.02, 32), M.seal, g, s * 0.56, -1.77, 0);
-    });
-    const base = new THREE.Shape();
-    base.absarc(-0.72, 0, 0.28, Math.PI / 2, Math.PI * 1.5, false);
-    base.absarc(0.72, 0, 0.28, -Math.PI / 2, Math.PI / 2, false);
-    const baseGeo = new THREE.ExtrudeGeometry(base, { depth: 0.24, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.05, bevelSegments: 8, curveSegments: 48 });
-    baseGeo.center(); baseGeo.rotateX(Math.PI / 2);
-    mk(baseGeo, M.steel, g, 0, -1.58, 0);
-    return g;
-  }
-  function vapour(parent) {
-    const n = 220, pos = new Float32Array(n * 3), geo = new THREE.BufferGeometry(), v = new THREE.Vector3();
-    const spawn = i => { v.randomDirection().multiplyScalar(1.6 + Math.random() * 0.9); pos.set([v.x, v.y, v.z], i * 3); };
-    for (let i = 0; i < n; i++) spawn(i);
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const mat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.05, transparent: true, opacity: 0, depthWrite: false });
-    parent.add(new THREE.Points(geo, mat));
-    A.vap = { pos, geo, mat, spawn, n };
-  }
-
-  // StockSense runs as an Android PWA, so its object is a phone showing the real backtest result
-  let seed = 7;
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const CURVE = Array.from({ length: 91 }, (_, i) => 100 * Math.pow(0.037, i / 90) * (i && i < 90 ? 1 + (rnd() - 0.5) * 0.2 : 1));
-  function drawScreen(c, k) {
-    const x = c.getContext('2d'), W = c.width, H = c.height;
-    const text = (s, font, color, px, py) => { x.font = font; x.fillStyle = color; x.fillText(s, px, py); };
-    const bg = x.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#0e1222'); bg.addColorStop(1, '#181d35');
-    x.fillStyle = bg; x.fillRect(0, 0, W, H);
-    x.fillStyle = '#04050a'; x.beginPath(); x.roundRect(W / 2 - 70, 24, 140, 36, 18); x.fill();
-    text('15:30', '500 26px "JetBrains Mono", monospace', '#f5f6fa', 48, 54);
-    text('StockSense', '700 56px Archivo, sans-serif', '#f5f6fa', 48, 168);
-    text('NAIVE RULE · 2016–2026', '400 24px "JetBrains Mono", monospace', '#8a93ad', 48, 212);
-    const r = 100 * Math.pow(0.037, k) - 100;
-    text(`${r < -0.05 ? '−' : ''}${Math.abs(r).toFixed(1)}%`, '700 132px Archivo, sans-serif', '#ff6159', 40, 370);
-    text(`${Math.round(3572 * k).toLocaleString('en-US')} trades`, '400 26px "JetBrains Mono", monospace', '#c9cfdf', 48, 428);
-    text('win 42.0% · PF 0.85', '400 26px "JetBrains Mono", monospace', '#c9cfdf', 48, 468);
-    const top = 530, bot = 930, L = 48, R = W - 48, upto = Math.max(1, Math.round(k * 90));
-    const pts = CURVE.slice(0, upto + 1).map((v, i) => [L + (R - L) * i / 90, bot - (bot - top) * v / 112]);
-    const path = () => { x.beginPath(); pts.forEach(([px, py], i) => i ? x.lineTo(px, py) : x.moveTo(px, py)); };
-    const fill = x.createLinearGradient(0, top, 0, bot); fill.addColorStop(0, 'rgba(255,97,89,.35)'); fill.addColorStop(1, 'rgba(255,97,89,0)');
-    path(); x.lineTo(pts[pts.length - 1][0], bot); x.lineTo(L, bot); x.closePath(); x.fillStyle = fill; x.fill();
-    path(); x.strokeStyle = '#ff6159'; x.lineWidth = 5; x.lineJoin = 'round'; x.stroke();
-    const [ex, ey] = pts[pts.length - 1];
-    x.fillStyle = 'rgba(255,97,89,.3)'; x.beginPath(); x.arc(ex, ey, 20, 0, Math.PI * 2); x.fill();
-    x.fillStyle = '#ff6159'; x.beginPath(); x.arc(ex, ey, 9, 0, Math.PI * 2); x.fill();
-    text('equity curve · shape illustrative', '400 20px "JetBrains Mono", monospace', '#5c6580', 48, bot + 42);
-    ['55 liquid IDX stocks', '5 audited ML models', '134,620 daily bars since 2016'].forEach((s, i) => {
-      x.fillStyle = 'rgba(255,255,255,.08)'; x.fillRect(48, 1030 + i * 58, W - 96, 2);
-      text(s, '400 27px Archivo, sans-serif', '#c9cfdf', 48, 1072 + i * 58);
-    });
-    x.fillStyle = 'rgba(255,255,255,.55)'; x.beginPath(); x.roundRect(W / 2 - 80, H - 34, 160, 8, 4); x.fill();
-  }
-  function screenGeo(w, h, r) {
-    const g = new THREE.ShapeGeometry(roundRect(w, h, r), 24), p = g.attributes.position, uv = g.attributes.uv;
-    for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / w + 0.5, p.getY(i) / h + 0.5);
-    return g;
-  }
-  function phone() {
-    const g = new THREE.Group(), W = 1.25, H = 2.55, D = 0.13;
-    mk(new RoundedBoxGeometry(W + 0.018, H + 0.018, D * 0.55, 10, 0.18), M.steel, g);   // metal frame band
-    mk(new RoundedBoxGeometry(W, H, D, 10, 0.17), M.graphite, g);
-    const c = document.createElement('canvas'); c.width = 600; c.height = 1290;
-    drawScreen(c, 1);
-    const tex = canvasTex(c);
-    A.scr = { c, tex, drawnFor: 0 };
-    document.fonts.load('700 100px Archivo').then(() => document.fonts.ready).then(() => { drawScreen(c, 1); tex.needsUpdate = true; });
-    mk(screenGeo(W - 0.1, H - 0.1, 0.12), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }), g, 0, 0, D / 2 + 0.002);
-    mk(screenGeo(W - 0.1, H - 0.1, 0.12), M.sheen, g, 0, 0, D / 2 + 0.004);
-    mk(new RoundedBoxGeometry(0.03, 0.34, 0.05, 2, 0.012), M.steel, g, W / 2 + 0.012, 0.6, 0);
-    mk(new RoundedBoxGeometry(0.03, 0.2, 0.05, 2, 0.012), M.steel, g, W / 2 + 0.012, 0.18, 0);
-    // camera island with three lenses on the back
-    const isl = mk(new RoundedBoxGeometry(0.46, 0.46, 0.05, 4, 0.12), M.graphite, g, -0.3, 0.9, -D / 2 - 0.02);
-    [[-0.1, 0.1], [0.1, 0.1], [-0.1, -0.1]].forEach(([lx, ly]) => {
-      mk(new THREE.CylinderGeometry(0.085, 0.085, 0.03, 40).rotateX(Math.PI / 2), M.steel, isl, lx, ly, -0.03);
-      mk(new THREE.CylinderGeometry(0.065, 0.065, 0.032, 40).rotateX(Math.PI / 2), M.lens, isl, lx, ly, -0.033);
-    });
-    return g;
-  }
-
-  // Rutin times every rest between sets, so: a stopwatch whose hand follows the real clock
-  function stopwatch() {
-    const g = new THREE.Group();
-    mk(lathe([[0.001, -0.2], [0.86, -0.2], [0.98, -0.15], [1.05, -0.05], [1.06, 0.05], [1.02, 0.13], [0.95, 0.17], [0.92, 0.15], [0.9, 0.1]]).rotateX(Math.PI / 2), M.steel, g);
-    const dc = document.createElement('canvas'); dc.width = dc.height = 1024;
-    const dx = dc.getContext('2d');
-    const paint = () => {
-      dx.fillStyle = '#f4f3ef'; dx.fillRect(0, 0, 1024, 1024);
-      dx.save(); dx.translate(512, 512);
-      for (let i = 0; i < 300; i++) {   // fifths of a second, like a real stopwatch dial
-        const a = i / 300 * Math.PI * 2, big = i % 25 === 0, mid = i % 5 === 0;
-        dx.strokeStyle = '#14161c'; dx.lineWidth = big ? 7 : mid ? 3.5 : 1.4;
-        const r0 = big ? 400 : mid ? 418 : 432;
-        dx.beginPath(); dx.moveTo(Math.sin(a) * r0, -Math.cos(a) * r0); dx.lineTo(Math.sin(a) * 456, -Math.cos(a) * 456); dx.stroke();
-      }
-      dx.fillStyle = '#14161c'; dx.textAlign = 'center'; dx.textBaseline = 'middle'; dx.font = '600 58px Archivo, sans-serif';
-      for (let k = 1; k <= 12; k++) { const a = k / 12 * Math.PI * 2; dx.fillText(String(k * 5), Math.sin(a) * 338, -Math.cos(a) * 338); }
-      dx.strokeStyle = '#14161c'; dx.lineWidth = 3; dx.beginPath(); dx.arc(0, 170, 92, 0, Math.PI * 2); dx.stroke();   // minute counter
-      dx.font = '500 26px "JetBrains Mono", monospace';
-      for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; dx.fillText(String(k * 5 || 30), Math.sin(a) * 66, 170 - Math.cos(a) * 66); }
-      dx.font = '700 44px Archivo, sans-serif'; dx.fillStyle = '#1f4fe0'; dx.fillText('RUTIN', 0, -150);
-      dx.font = '400 24px "JetBrains Mono", monospace'; dx.fillStyle = '#5c6580'; dx.fillText('REST · 1/5 SEC', 0, -102);
-      dx.restore();
-    };
-    paint();
-    const dt = canvasTex(dc);
-    document.fonts.ready.then(() => { paint(); dt.needsUpdate = true; });
-    mk(new THREE.CircleGeometry(0.9, 128), P({ map: dt, roughness: 0.55, emissive: 0xffffff, emissiveMap: dt, emissiveIntensity: 0.18 }), g, 0, 0, 0.1);
-    const hand = (len, tail, w, mat) => {
-      const h = new THREE.Group();
-      mk(new RoundedBoxGeometry(w, len + tail, 0.012, 2, w / 2.2), mat, h, 0, (len - tail) / 2, 0);
-      return h;
-    };
-    const blue = P({ color: 0x1f4fe0, metalness: 0.4, roughness: 0.3, clearcoat: 1 });
-    A.sec = hand(0.8, 0.18, 0.02, blue); A.sec.position.z = 0.125; g.add(A.sec);
-    A.min = hand(0.08, 0.02, 0.016, M.graphite); A.min.position.set(0, -0.3, 0.115); g.add(A.min);
-    mk(new THREE.CylinderGeometry(0.04, 0.04, 0.03, 32).rotateX(Math.PI / 2), blue, g, 0, 0, 0.135);
-    mk(new THREE.CylinderGeometry(0.92, 0.92, 0.02, 128).rotateX(Math.PI / 2), glass({ thickness: 0.04 }), g, 0, 0, 0.16).renderOrder = 3;
-    mk(new THREE.CylinderGeometry(0.07, 0.07, 0.16, 32), M.steel, g, 0, 1.11, 0);   // stem
-    A.crown = new THREE.Group(); A.crown.position.y = 1.24; g.add(A.crown);
-    const kc = document.createElement('canvas'); kc.width = 8; kc.height = 2;
-    const kx = kc.getContext('2d'); kx.fillStyle = '#404040'; kx.fillRect(0, 0, 8, 2); kx.fillStyle = '#f0f0f0'; kx.fillRect(0, 0, 4, 2);
-    const knurl = new THREE.CanvasTexture(kc); knurl.wrapS = THREE.RepeatWrapping; knurl.repeat.set(40, 1);
-    mk(new THREE.CylinderGeometry(0.14, 0.14, 0.13, 64), P({ color: 0xe1e5ec, metalness: 1, roughness: 0.3, bumpMap: knurl, bumpScale: 2 }), A.crown);
-    mk(new THREE.TorusGeometry(0.2, 0.04, 20, 64), M.steel, A.crown, 0, 0.27, 0);   // bow
-    [-1, 1].forEach(sd => {   // lap and reset pushers at ten and two
-      const pz = mk(new THREE.CylinderGeometry(0.055, 0.055, 0.16, 24), M.steel, g, sd * 0.78, 0.78, 0);
-      pz.rotation.z = -sd * Math.PI / 4;
-    });
-    return g;
-  }
-
-  function galon() {
-    const g = new THREE.Group();
-    const prof = new THREE.SplineCurve([V2(0.001, -1), V2(0.5, -1), V2(0.61, -0.95), V2(0.63, -0.82), V2(0.63, -0.5), V2(0.6, -0.46), V2(0.63, -0.42), V2(0.63, 0), V2(0.6, 0.04), V2(0.63, 0.08), V2(0.63, 0.3), V2(0.58, 0.5), V2(0.42, 0.68), V2(0.25, 0.78), V2(0.205, 0.84), V2(0.2, 0.95)]).getPoints(160);
-    mk(new THREE.LatheGeometry(prof, 96), M.plastic, g).renderOrder = 3;
-    const water = prof.filter(p => p.y < 0.28).map(p => V2(Math.max(0.001, p.x * 0.955), p.y + 0.012));
-    water.push(V2(0.001, 0.29));
-    A.water = mk(new THREE.LatheGeometry(water, 96), M.water, g);
-    A.water.renderOrder = 2;
-    mk(lathe([[0.001, 0.93], [0.2, 0.93], [0.228, 0.95], [0.234, 1.0], [0.234, 1.08], [0.222, 1.12], [0.18, 1.135], [0.001, 1.135]], 60), M.cap, g);
-    // paper label band between the two ridges, printed twice so it reads from both sides
-    const lc = document.createElement('canvas'); lc.width = 1024; lc.height = 180;
-    const lx = lc.getContext('2d');
-    const paint = () => {
-      lx.fillStyle = '#f4f6fb'; lx.fillRect(0, 0, 1024, 180);
-      [0, 512].forEach(o => {
-        lx.fillStyle = '#1a3fe0'; lx.font = '700 64px Archivo, sans-serif'; lx.fillText('DEPOT AIR', o + 60, 92);
-        lx.fillStyle = '#5c6580'; lx.font = '400 28px "JetBrains Mono", monospace'; lx.fillText('isi ulang · 19 L', o + 64, 140);
-      });
-    };
-    paint();
-    const lt = canvasTex(lc);
-    document.fonts.ready.then(() => { paint(); lt.needsUpdate = true; });
-    mk(new THREE.CylinderGeometry(0.637, 0.637, 0.3, 96, 1, true), P({ map: lt, roughness: 0.7, side: THREE.DoubleSide }), g, 0, -0.22, 0).renderOrder = 4;
-    A.gb = Array.from({ length: 18 }, () => {
-      const b = mk(new THREE.SphereGeometry(0.012 + Math.random() * 0.02, 12, 8), M.bubble, g, (Math.random() - 0.5) * 0.7, -0.9 + Math.random() * 1.1, (Math.random() - 0.5) * 0.7);
-      b.userData.v = 0.15 + Math.random() * 0.25; b.renderOrder = 5;
-      return b;
-    });
-    return g;
-  }
-
-  // Trading research asks one thing: does the idea beat a coin flip? So: the coin, stamped with the two outcomes
-  function coinFace(top, big, bottom) {
-    const c = document.createElement('canvas'); c.width = c.height = 512;
-    const x = c.getContext('2d');
-    const paint = () => {
-      x.fillStyle = '#6a6a6a'; x.fillRect(0, 0, 512, 512);
-      x.strokeStyle = '#f0f0f0'; x.lineWidth = 26; x.beginPath(); x.arc(256, 256, 238, 0, Math.PI * 2); x.stroke();   // raised rim
-      x.fillStyle = '#d8d8d8';
-      for (let i = 0; i < 72; i++) { const a = i / 72 * Math.PI * 2; x.beginPath(); x.arc(256 + Math.cos(a) * 208, 256 + Math.sin(a) * 208, 4, 0, Math.PI * 2); x.fill(); }   // beading
-      x.fillStyle = '#f4f4f4'; x.textAlign = 'center';
-      x.font = '700 170px Archivo, sans-serif'; x.fillText(big, 256, 312);
-      x.font = '600 34px Archivo, sans-serif';
-      if ('letterSpacing' in x) x.letterSpacing = '8px';
-      x.fillText(top, 256, 132); x.fillText(bottom, 256, 414);
-    };
-    paint();
-    const t = new THREE.CanvasTexture(c);
-    document.fonts.load('700 100px Archivo').then(() => { paint(); t.needsUpdate = true; });
-    return t;
-  }
-  function coin() {
-    const g = new THREE.Group(), T = 0.07;
-    const metal = (bump, extra = {}) => P({ color: 0xffd27a, metalness: 1, roughness: 0.34, roughnessMap: wear, envMapIntensity: 2, bumpMap: bump, bumpScale: 3, ...extra });
-    const rc = document.createElement('canvas'); rc.width = 8; rc.height = 2;
-    const rx = rc.getContext('2d'); rx.fillStyle = '#404040'; rx.fillRect(0, 0, 8, 2); rx.fillStyle = '#f0f0f0'; rx.fillRect(0, 0, 4, 2);
-    const reed = new THREE.CanvasTexture(rc); reed.wrapS = THREE.RepeatWrapping; reed.repeat.set(140, 1);
-    mk(new THREE.CylinderGeometry(1, 1, T * 2, 160, 1, true).rotateX(Math.PI / 2), metal(reed), g);   // reeded edge
-    mk(new THREE.CircleGeometry(1, 160), metal(coinFace('WIN', '+2R', '1 IN 3')), g, 0, 0, T);
-    mk(new THREE.CircleGeometry(1, 160).rotateY(Math.PI), metal(coinFace('LOSS', '−1R', '2 IN 3')), g, 0, 0, -T);
-    A.coin = g; A.face = 0; A.prevFace = 0;
-    return g;
-  }
-
-  // scale each object to a common size and centre it on its own pivot
-  function fit(obj, size) {
-    const box = new THREE.Box3().setFromObject(obj), dim = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
-    const s = size / Math.max(dim.x, dim.y, dim.z);
-    obj.scale.setScalar(s); obj.position.copy(c).multiplyScalar(-s);
-    const pivot = new THREE.Group(); pivot.add(obj); return pivot;
-  }
-
-  const rig = new THREE.Group(); scene.add(rig);
-  const objs = [fit(crystal(), 2.6), fit(phone(), 2.6), fit(stopwatch(), 2.1), fit(galon(), 2.5), fit(coin(), 1.9)];
-  vapour(objs[0].children[0]);
-  objs.forEach(o => { o.visible = false; rig.add(o); });
-  // real soft shadows on an invisible floor; glass and thin plastic don't cast, the water does
-  objs.forEach(o => o.traverse(n => { if (n.isMesh) n.castShadow = !(n.material.transparent || n.material.transmission > 0); }));
-  A.water.castShadow = true;
-  rig.add(key, key.target);
-  const floor = mk(new THREE.PlaneGeometry(14, 14), new THREE.ShadowMaterial({ opacity: 0.55 }), rig, 0, -1.42, 0);
-  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
-  const KEYS = ['qcm', 'stocksense', 'rutin', 'depot', 'trading'], vis = objs.map(() => 0), N = objs.length;
+  const rig = new THREE.Group(); scene.add(rig); scene.add(key);
+  const N = 5, { SHOTS, RANGE, SLOTS_W, SLOTS_N } = window.STAGE;
 
   // a thin light trail orbiting the current object, with a brighter streak running along it
   const glow = o => new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
@@ -1251,7 +1124,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 
   // closing shot: a glowing pedestal ring under each object
   const padMat = glow(0);
-  const pads = objs.map(() => { const r = mk(new THREE.TorusGeometry(0.72, 0.008, 6, 120), padMat, rig); r.rotation.x = Math.PI / 2; return r; });
+  const pads = Array.from({ length: N }, () => { const r = mk(new THREE.TorusGeometry(0.72, 0.008, 6, 120), padMat, rig); r.rotation.x = Math.PI / 2; return r; });
 
   // studio spotlight on the backdrop; it follows the object across the screen
   const sp = document.createElement('canvas'); sp.width = sp.height = 256;
@@ -1261,51 +1134,6 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
   const spt = new THREE.CanvasTexture(sp); spt.colorSpace = THREE.SRGBColorSpace;
   const spot = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: spt, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
   spot.position.z = -29.5; spot.renderOrder = -0.5; camera.add(spot);
-
-  // one camera shot per scroll panel: distance, yaw, pitch, where the object sits on screen (sx, sy in half-screens), look height
-  const SHOTS = [
-    { d: 7.2, yaw: -0.35, pitch: 0.07, sx: 0.36, sy: 0.04, ty: 0 },     // intro
-    { d: 6.4, yaw: 0.55, pitch: 0.12, sx: -0.38, sy: 0.02, ty: 0 },     // QCM, wide from the other side
-    { d: 3.8, yaw: 0.16, pitch: 0.02, sx: 0.38, sy: 0, ty: 0.42 },      // macro on the electrode
-    { d: 6.8, yaw: -0.7, pitch: -0.1, sx: 0.36, sy: 0, ty: 0 },         // StockSense from a low angle
-    { d: 5.6, yaw: 0.1, pitch: 0, sx: -0.36, sy: 0, ty: 0 },        // the screen head-on
-    { d: 7.6, yaw: 0.5, pitch: -0.04, sx: 0, sy: 0.34, ty: 0 },        // Rutin's stopwatch, three-quarter
-    { d: 6.6, yaw: -0.22, pitch: 0.06, sx: 0.4, sy: 0, ty: 0.1 },       // the dial, closer
-    { d: 7.6, yaw: 0.35, pitch: 0.3, sx: -0.42, sy: 0, ty: 0 },        // the galon from above
-    { d: 5.8, yaw: -0.3, pitch: 0.05, sx: 0.36, sy: 0, ty: -0.1 },      // macro on the label
-    { d: 6.4, yaw: 1.2, pitch: 0.1, sx: 0, sy: 0.24, ty: 0 },            // the coin nearly edge-on
-    { d: 5.8, yaw: 0.18, pitch: 0, sx: -0.36, sy: 0, ty: 0 },           // the coin's face
-    { d: 12.5, yaw: 0, pitch: 0.1, sx: 0, sy: 0.16, ty: 0 },            // line-up
-  ];
-  // each object owns a stretch of panels, and arrives and leaves its own way
-  const RANGE = [[0, 2.5], [2.5, 4.5], [4.5, 6.5], [6.5, 8.5], [8.5, 10.5]];
-  const ENTER = [[0, 0, -9], [0, -5.5, 0], [-9, 0, 0], [0, 6.5, 0], [9, 0, 0]];      // from depth, from below, sliding in, dropping, rolling in
-  const EXIT = [[4.5, 0.6, 6], [0, 6, 0], [9, 0, 0], [0, -6.5, 0], [0, 0, 0]];       // past the camera, up, sliding off, sinking
-  const SLOTS_W = [[-4.2, 0], [-2.1, 0], [0, 0], [2.1, 0], [4.2, 0]], SLOTS_N = [[-1.3, 1.2], [0, 1.2], [1.3, 1.2], [-0.65, -1.0], [0.65, -1.0]];
-
-  // labels pinned to points on the objects (model coordinates), shown in the close-up panels
-  const tagBox = document.getElementById('tags'), tags = [];
-  const tag = (obj, panel, at, text, o = {}) => {
-    const el = document.createElement(o.href ? 'a' : 'div');
-    el.className = `lbl${o.flip ? ' flip' : ''}${o.href ? ' name' : ''}`;
-    if (o.href) el.href = o.href; else el.setAttribute('aria-hidden', 'true');
-    el.innerHTML = o.href ? text : `<b></b><i></i><span>${text}</span>`;
-    tagBox.append(el);
-    tags.push({ el, obj, panel, at: new THREE.Vector3(...at), node: o.href ? objs[obj] : objs[obj].children[0], flip: o.flip, name: !!o.href, on: false });
-  };
-  tag(0, 2, [0.25, 0.2, 0.04], 'Gold electrode', { flip: 1 });
-  tag(0, 2, [0.74, 0.74, 0.03], 'AT-cut quartz · 10 MHz', { flip: 1 });
-  tag(0, 2, [-1.08, -0.5, 0], 'Spring-clip lead', { flip: 1 });
-  tag(1, 4, [0.3, 0.62, 0.07], 'The loss, shown on purpose');
-  tag(1, 4, [0.1, -0.45, 0.07], '3,572 backtested trades');
-  tag(2, 6, [0, 1.3, 0.1], 'Rest timer from the program', { flip: 1 });
-  tag(2, 6, [0.3, -0.45, 0.16], '517 checks, all passing', { flip: 1 });
-  tag(3, 8, [0.3, -0.22, 0.62], 'One galon = 19 L', { flip: 1 });
-  tag(3, 8, [0.05, 1.1, 0.2], 'Sealed cap', { flip: 1 });
-  tag(4, 10, [0.35, 0.3, 0.08], 'A win pays 2R');
-  tag(4, 10, [0.7, -0.72, 0.08], 'Break-even at 33.3%');
-  [['QCM sensor', '#qcm'], ['StockSense', '#stocksense'], ['Rutin', '#rutin'], ['Depot Air WA', '#depot'], ['Trading lab', '#trading']]
-    .forEach(([name, href], i) => tag(i, 11, [0, -1.75, 0], name, { href }));
 
   const TAN = Math.tan(Math.PI / 12);
   let asp = 1, narrow = false, W = 1, H = 1;
@@ -1323,45 +1151,19 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
   new ResizeObserver(fitCam).observe(host);
   fitCam();
 
-  // drag to spin, tap to nudge, and a slight lean toward the cursor
-  let dragX = 0, tilt = 0, vel = 0, last = null, moved = 0;
-  const lean = { x: 0, y: 0, tx: 0, ty: 0 };
-  host.addEventListener('pointerdown', e => { last = e; moved = 0; host.setPointerCapture(e.pointerId); });
-  host.addEventListener('pointermove', e => {
-    if (!last) return;
-    const dx = e.clientX - last.clientX, dy = e.clientY - last.clientY;
-    moved += Math.abs(dx) + Math.abs(dy);
-    vel = dx * 0.012; dragX += vel;
-    tilt = THREE.MathUtils.clamp(tilt + dy * 0.006, -0.6, 0.6);
-    last = e;
-  });
-  host.addEventListener('pointerup', () => { if (moved < 6) vel += 0.2; last = null; });
-  host.addEventListener('pointercancel', () => { last = null; });
-  window.addEventListener('pointermove', e => { lean.tx = (e.clientX / innerWidth - 0.5) * 0.4; lean.ty = (e.clientY / innerHeight - 0.5) * 0.24; });
-
   let visible = true;
   new IntersectionObserver(([en]) => { visible = en.isIntersecting; }).observe(host);
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const clock = new THREE.Clock(), look = new THREE.Vector3(), v3 = new THREE.Vector3();
-  const c01 = v => Math.min(1, Math.max(0, v)), smooth = v => { v = c01(v); return v * v * (3 - 2 * v); }, out3 = v => 1 - Math.pow(1 - c01(v), 3);
-  let prevT = 0, vis0 = 0, ps = S.p, ft = 1 / 60, fc = 0;
+  const clock = new THREE.Clock(), look = new THREE.Vector3();
+  const c01 = v => Math.min(1, Math.max(0, v)), smooth = v => { v = c01(v); return v * v * (3 - 2 * v); };
+  let prevT = 0, ft = 1 / 60, fc = 0;
 
-  // compile every material now, so no object stutters the first time it scrolls into view
   window.GL_BUILT = true;
-  objs.forEach(o => { o.visible = true; });
-  const compiled = () => { window.GL_COMPILED = true; };
-  (renderer.compileAsync ? renderer.compileAsync(scene, camera) : Promise.resolve(renderer.compile(scene, camera))).then(compiled, compiled);
-
   renderer.setAnimationLoop(() => {
     if (!visible) return;
     const t = clock.getElapsedTime(), dt = Math.min(0.05, t - prevT), now = performance.now(), m = reduce ? 0 : 1;
-    ps += (S.p - ps) * (reduce ? 1 : 1 - Math.exp(-dt * 7));   // glide toward the scroll position
-    if (Math.abs(S.p - ps) < 0.0005) ps = S.p;
-    const p = ps;
-    const k = reduce ? 1 : 1 - Math.exp(-dt * 3.4);   // time-based, so 60 Hz and 144 Hz screens animate the same
+    const p = S.ps ?? S.p;   // follow the frame player, which glides toward the scroll position
     prevT = t;
-    if (!last) { vel *= 0.95; dragX += vel; tilt *= 0.96; }
-    lean.x += (lean.tx - lean.x) * 0.05; lean.y += (lean.ty - lean.y) * 0.05;
 
     // backdrop: cross-fade the ghost number when the project changes
     const wi = S.word ?? 0;
@@ -1380,76 +1182,22 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
     const mix = key => SHOTS[i0][key] + (SHOTS[i1][key] - SHOTS[i0][key]) * f;
     let d = mix('d');
     if (narrow) d *= 1.5 + 0.2 * smooth((d - 3.5) / 2);   // phones need more distance, wide shots most of all
-    const yaw = mix('yaw') + lean.x * 0.25, pitch = mix('pitch') - lean.y * 0.2, sx = narrow ? 0 : mix('sx'), sy = narrow ? 0.34 : mix('sy');
+    const yaw = mix('yaw'), pitch = mix('pitch'), sx = narrow ? 0 : mix('sx'), sy = narrow ? 0.34 : mix('sy');
     const hH = d * TAN, hW = hH * asp, tx = -sx * hW, cy = Math.cos(yaw), sn = Math.sin(yaw), cp = Math.cos(pitch);
     look.set(cy * tx, mix('ty') - sy * hH, -sn * tx);
     camera.position.set(look.x + sn * cp * d, look.y + Math.sin(pitch) * d, look.z + cy * cp * d);
     camera.lookAt(look);
     spot.position.x = sx * 29.5 * TAN * asp; spot.position.y = sy * 29.5 * TAN;
 
-    // objects: scrubbed entrances and exits, then the line-up
+    // the trail circles whichever object is on its own; pedestal rings mark the line-up slots
     const L = smooth((p - 10.5) / 0.5), sc = narrow ? 0.42 : 0.55, slots = narrow ? SLOTS_N : SLOTS_W;
-    const bob = m * Math.sin(t * 0.9) * 0.03;
-    vis0 += ((now > (window.BOOT_END ?? 0) + 150 ? 1 : 0) - vis0) * k;   // the first object waits for the intro to open
     let single = 0;
-    objs.forEach((o, i) => {
-      const [a, b] = RANGE[i], uin = i === 0 ? smooth(vis0) : smooth((p - a) / 0.4), uout = i === N - 1 ? 0 : smooth((p - (b - 0.4)) / 0.4);
-      const E = ENTER[i], X = EXIT[i], slot = slots[i];
-      let px = E[0] * (1 - uin) + X[0] * uout, py = E[1] * (1 - uin) + X[1] * uout, pz = E[2] * (1 - uin) + X[2] * uout, s = uin > 0.001 && uout < 0.999 ? 1 : 0;
-      if (L > 0) {
-        if (i < N - 1) { px = slot[0]; py = slot[1]; pz = 0; s = sc * L; }                       // earlier objects grow back in their slots
-        else { px += (slot[0] - px) * L; py += (slot[1] - py) * L; s = 1 + (sc - 1) * L; }      // the coin walks to its slot
-      }
-      o.visible = s > 0.002;
-      pads[i].position.set(slot[0], slot[1] - sc * 1.36, 0); pads[i].scale.setScalar(sc / 0.55);
-      if (!o.visible) return;
+    RANGE.forEach(([a, b], i) => {
+      const uin = i === 0 ? 1 : smooth((p - a) / 0.4), uout = i === N - 1 ? 0 : smooth((p - (b - 0.4)) / 0.4);
       single = Math.max(single, uin * (1 - uout) * (1 - L));
-      const age = (now - (S.kick[KEYS[i]] || -1e9)) / 1000, kick = m * (age < 1.5 ? Math.sin(age * 9) * Math.exp(-age * 3.5) : 0);
-      o.scale.setScalar(s);
-      o.position.set(px, py + bob * (1 - L) + kick * 0.08, pz);
-      o.rotation.y = m * Math.sin(t * 0.4 + i) * (0.12 + 0.4 * L) + dragX + (i === 0 ? uout * 1.6 : 0);
-      o.rotation.x = tilt + (i === 1 ? (1 - uin) * -1.1 : 0);
-      o.rotation.z = i === 4 ? (1 - uin) * 5 : 0;
+      pads[i].position.set(slots[i][0], slots[i][1] - sc * 1.36, 0); pads[i].scale.setScalar(sc / 0.55);
     });
     padMat.opacity = L * 0.5;
-
-    // per-object life
-    if (objs[0].visible) {
-      const { pos, n, spawn, geo, mat } = A.vap;
-      mat.opacity += (S.vapour * 0.85 - mat.opacity) * 0.08;
-      if (mat.opacity > 0.01) {
-        const sp = dt * (0.8 + S.vapour * 1.6);
-        for (let i = 0; i < n; i++) {
-          const j = i * 3, r = Math.hypot(pos[j], pos[j + 1], pos[j + 2]);
-          if (r < 0.3) { spawn(i); continue; }
-          const g = 1 - sp / r; pos[j] *= g; pos[j + 1] *= g; pos[j + 2] *= g;
-        }
-        geo.attributes.position.needsUpdate = true;
-      }
-    }
-    if (S.replay > 0 && A.scr.drawnFor !== S.replay) {
-      const kk = Math.min(1, (now - S.replay) / 3000);
-      drawScreen(A.scr.c, kk); A.scr.tex.needsUpdate = true;
-      if (kk >= 1) A.scr.drawnFor = S.replay;
-    }
-    if (objs[2].visible) {   // the hand sweeps with the real clock; a logged reply presses the crown
-      const ms = Date.now() % 3600000;
-      A.sec.rotation.z = -(ms % 60000) / 60000 * Math.PI * 2;
-      A.min.rotation.z = -(ms / 60000 % 30) / 30 * Math.PI * 2;
-      const age = (now - (S.kick.rutin || -1e9)) / 1000;
-      A.crown.position.y = 1.24 - (age < 0.5 ? Math.sin(age / 0.5 * Math.PI) * 0.05 : 0);
-    }
-    if (objs[3].visible) {
-      const boost = 1 + 4 * Math.max(0, 1 - (now - (S.kick.depot || -1e9)) / 1500);
-      A.gb.forEach(b => { b.position.y += m * b.userData.v * dt * boost; if (b.position.y > 0.26) b.position.y = -0.92; });
-      A.water.rotation.z = m * Math.sin(t * 13) * 0.025 * (boost - 1) / 4;
-    }
-    if (objs[4].visible) {   // the simulator tosses the coin; it lands on the side the run ended on
-      if (S.flip !== undefined && S.flipAt !== A.flipAt) { A.flipAt = S.flipAt; A.prevFace = A.face; A.face = S.flip; }
-      const age = (now - (A.flipAt || -1e9)) / 1000, e = out3(age / 1.8), turns = A.face === A.prevFace ? 6 : 5;
-      A.coin.rotation.x = A.face * Math.PI + m * (1 - e) * turns * Math.PI;
-      A.coin.position.y = m * Math.sin(Math.PI * c01(age / 1.8)) * 0.45;
-    }
 
     orbit.scale.setScalar(Math.max(0.001, single));
     streak.rotation.z -= m * dt * 0.8;
@@ -1462,20 +1210,6 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
     // adaptive resolution: if frames run slow for a while, render fewer pixels
     ft = ft * 0.95 + dt * 0.05;
     if (++fc > 90 && ft > 0.024 && renderer.getPixelRatio() > 0.75) { renderer.setPixelRatio(Math.max(0.75, renderer.getPixelRatio() - 0.25)); renderer.setSize(W, H, false); fc = 0; }
-
-    // pin the labels to their points on screen (after the render, so the matrices are current)
-    tags.forEach(g => {
-      const w = objs[g.obj].visible ? c01(1 - Math.abs(p - g.panel) * 2.4) : 0;
-      if (w < 0.01) { if (g.on) { g.el.style.opacity = 0; g.el.style.pointerEvents = 'none'; g.on = false; } return; }
-      v3.copy(g.at); g.node.localToWorld(v3).project(camera);
-      g.el.style.opacity = w.toFixed(2);
-      g.el.style.pointerEvents = g.name && w > 0.5 ? 'auto' : 'none';
-      g.w ??= g.el.offsetWidth;
-      let x = (v3.x * 0.5 + 0.5) * W;
-      if (!g.name) x = g.flip ? Math.max(x, g.w + 8) : Math.min(x, W - g.w - 8);   // keep the label on screen
-      g.el.style.transform = `translate(${x.toFixed(1)}px,${((-v3.y * 0.5 + 0.5) * H).toFixed(1)}px) translate(${g.name ? '-50%' : g.flip ? '-100%' : '0'},-50%)`;
-      g.on = true;
-    });
   });
 })();
 </script>
