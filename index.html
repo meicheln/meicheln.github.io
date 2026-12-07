@@ -40,7 +40,6 @@
   --accent: #5b78ff;
   --accent-ink: #2f4fe0;   /* the same blue, deep enough for small text on white */
   --graphite: #1b1f29;
-  --leg: #b4bac6;
   --rule: rgb(10 12 19 / .14);
   --serif: "Instrument Serif", "Iowan Old Style", Georgia, serif;
   --sans: "Archivo", "Helvetica Neue", Arial, sans-serif;
@@ -199,29 +198,11 @@ a:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
 .feat { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; max-width: 36em; }
 .feat li { position: relative; padding-left: 22px; }
 .feat li::before { content: ""; position: absolute; left: 0; top: .78em; width: 12px; height: 1px; background: currentColor; }
-.chip { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
-.pins { display: grid; gap: 10px; padding-block: 20px; }
-.pin { display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: var(--ink); font: 500 12px/1 var(--mono); cursor: pointer; }
-.pins.l .pin { justify-content: flex-end; }
-.pins.r .pin { flex-direction: row-reverse; justify-content: flex-end; }
-.pin small { width: 2ch; text-align: center; font-size: 10px; opacity: .55; }
-.pin i { width: 26px; height: 9px; background: var(--leg); transition: background .2s; }
-.pin:hover i, .pin.on i { background: var(--accent-ink); }
-.pin.on { color: var(--accent-ink); }
-.pin:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 3px; }
-.die { position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: 24px; min-height: 320px; padding: 34px 20px 20px; border-radius: 8px; background: var(--ink); color: var(--white); }
-.die::before { content: ""; position: absolute; top: 14px; left: 14px; width: 10px; height: 10px; border-radius: 50%; background: rgb(255 255 255 / .22); }
-.die-mark { font: 500 11px/1.5 var(--mono); letter-spacing: .1em; opacity: .55; }
-.die-code { font: 500 12px/1 var(--mono); color: var(--accent); }
-.die-name { margin: 8px 0 10px; font: 400 clamp(28px, 3vw, 38px)/1 var(--serif); }
-.die p { margin: 0 0 14px; font-size: 15px; color: rgb(244 245 247 / .8); }
-.die-used { font: 400 12px/1.6 var(--mono); }
-.die-used a { color: var(--white); }
-.hint { margin-top: 12px; font: 400 12px/1.4 var(--mono); opacity: .6; }
 .table-box { overflow-x: auto; }
 .spec { width: 100%; border-collapse: collapse; font-size: 15px; }
 .spec th, .spec td { padding: 10px 14px 10px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--rule); }
 .spec th { font: 500 11px/1.4 var(--mono); text-transform: uppercase; letter-spacing: .08em; }
+.spec td a { color: inherit; }
 .spec td:first-child { font-family: var(--mono); font-size: 13px; white-space: nowrap; }
 
 .contact { background: var(--ink); color: var(--white); padding-block: clamp(72px, 10vw, 128px) 32px; }
@@ -515,16 +496,17 @@ footer { margin-top: clamp(64px, 9vw, 112px); padding-top: 16px; border-top: 1px
       </div>
 
       <div>
-        <h3><span>3</span>Pin configuration</h3>
-        <div class="chip">
-          <div class="pins l" id="pins-l"></div>
-          <div class="die" aria-live="polite">
-            <div class="die-mark">MEICHEL-2026 · ID · WIB</div>
-            <div id="die-info"></div>
-          </div>
-          <div class="pins r" id="pins-r"></div>
+        <h3><span>3</span>Skills</h3>
+        <div class="table-box">
+          <table class="spec">
+            <thead><tr><th>Area</th><th>Tools</th><th>Used in</th></tr></thead>
+            <tbody>
+              <tr><td>Hardware</td><td>EasyEDA Pro, Pierce oscillator design, Arduino</td><td><a href="#qcm">QCM sensor</a></td></tr>
+              <tr><td>Software</td><td>Python, Node.js, TypeScript + React, Apps Script</td><td><a href="#stocksense">StockSense</a>, <a href="#kontra">Kontra</a>, <a href="#depot">Depot Air WA</a></td></tr>
+              <tr><td>Data</td><td>scikit-learn, backtesting, Pine Script, MQL5, MCP servers</td><td><a href="#stocksense">StockSense</a>, <a href="#trading">Trading lab</a></td></tr>
+            </tbody>
+          </table>
         </div>
-        <div class="hint">Tap a pin to see where I used it.</div>
       </div>
 
       <div>
@@ -607,46 +589,6 @@ footer { margin-top: clamp(64px, 9vw, 112px); padding-top: 16px; border-top: 1px
     }
     requestAnimationFrame(frame);
   })(start);
-})();
-
-// datasheet pinout: pins 1–6 down the left, 7–12 up the right, like a real DIP package
-(() => {
-  const PROJ = { qcm: 'QCM sensor', stocksense: 'StockSense', kontra: 'Kontra', depot: 'Depot Air WA', trading: 'Trading lab' };
-  const PINS = [
-    ['EDA', 'EasyEDA Pro', 'Schematics drawn and checked until the design-rule check is clean.', ['qcm']],
-    ['OSC', 'Oscillator design', 'Pierce oscillators and crystal models (Butterworth–Van Dyke), sized by calculation.', ['qcm']],
-    ['MCU', 'Arduino', 'An Arduino Due counts the sensor frequency.', ['qcm']],
-    ['PINE', 'Pine Script', 'TradingView indicators that log the result of every signal.', ['trading']],
-    ['MQL5', 'MQL5', 'MetaTrader 5 Expert Advisors, backtested headless in the strategy tester.', ['trading']],
-    ['BT', 'Backtesting', 'Strategies compared with a random baseline, spread included.', ['stocksense', 'trading']],
-    ['MCP', 'MCP servers', 'Gives Claude live market data from TradingView, Yahoo Finance and CoinGecko.', ['trading']],
-    ['GAS', 'Apps Script', 'Google Sheets reports filled automatically from an app.', ['depot']],
-    ['NODE', 'Node.js', 'WhatsApp automation with Baileys and small JSON APIs.', ['depot', 'kontra']],
-    ['TS', 'TypeScript + React', 'Vite front-ends with typed schemas.', ['kontra']],
-    ['ML', 'scikit-learn', 'Five models, each audited separately before it is trusted.', ['stocksense']],
-    ['PY', 'Python', 'Numerical solvers, Flask apps and data pipelines, with tests.', ['qcm', 'stocksense', 'trading']],
-  ];
-  const info = document.getElementById('die-info'), buttons = [];
-  function select(n) {
-    const [code, name, desc, used] = PINS[n - 1];
-    buttons.forEach(b => b.classList.toggle('on', +b.dataset.n === n));
-    info.innerHTML = `<div class="die-code">${code} · pin ${n}</div><div class="die-name">${name}</div><p>${desc}</p>` +
-      `<div class="die-used">Used in: ${used.map(k => `<a href="#${k}">${PROJ[k]}</a>`).join(', ')}</div>`;
-  }
-  function pin(n) {
-    const b = document.createElement('button');
-    b.className = 'pin'; b.type = 'button'; b.dataset.n = n;
-    b.setAttribute('aria-label', `Pin ${n}: ${PINS[n - 1][1]}`);
-    b.innerHTML = `${PINS[n - 1][0]}<small>${n}</small><i></i>`;
-    b.addEventListener('click', () => select(n));
-    b.addEventListener('mouseenter', () => select(n));
-    buttons.push(b);
-    return b;
-  }
-  const l = document.getElementById('pins-l'), r = document.getElementById('pins-r');
-  for (let n = 1; n <= 6; n++) l.append(pin(n));
-  for (let n = 12; n >= 7; n--) r.append(pin(n));
-  select(12);
 })();
 
 // world clock: home time first (Lampung runs on WIB, the Asia/Jakarta zone), three other markets underneath
