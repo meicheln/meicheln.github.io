@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meichel · the bench</title>
+<meta name="description" content="Meichel, biomedical engineering student at ITERA, Lampung. Five projects on a lab bench: pick one up.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400..700&family=Caveat:wght@500;700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="preload" as="image" href="img/plate.webp">
+<style>
+:root { --ink: #07090f; --white: #f4f5f7; --blue: #8fa6ff; --deep: #0f2266; --paper: #f1efe8; }
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: var(--ink); color: var(--white); font: 400 16px/1.5 Archivo, system-ui, sans-serif; }
+a { color: inherit; }
+#desk { position: fixed; inset: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+#plate { position: absolute; pointer-events: none; }
+#plate::after { content: ""; position: absolute; inset: 0; background: linear-gradient(var(--ink), transparent 22%), radial-gradient(120% 90% at 50% 70%, transparent 55%, rgb(7 9 15 / .7)); }
+#plate img { width: 100%; height: 100%; display: block; }
+
+/* things lying on the bench */
+.body { position: absolute; left: 0; top: 0; will-change: transform; }
+.obj img { position: absolute; left: 0; top: 0; pointer-events: none; transition: filter .3s; }
+.obj button { position: absolute; border: 0; background: none; padding: 0; cursor: grab; border-radius: 40%; }
+.obj button:focus-visible { outline: 2px dashed var(--blue); outline-offset: 6px; }
+.obj.hot img { filter: brightness(1.12) drop-shadow(0 0 18px rgb(143 166 255 / .25)); }
+.dragging, .dragging button { cursor: grabbing !important; }
+.tag { position: absolute; font: 500 11px/1 "JetBrains Mono", monospace; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; color: rgb(244 245 247 / .0); transform: translate(-50%, 0); transition: color .3s; pointer-events: none; }
+.obj.hot .tag, .obj:focus-within .tag { color: rgb(244 245 247 / .85); }
+
+.paper { width: 300px; transform-origin: 0 0; cursor: grab; color: #1a1c22; border: 0; text-align: left; font: inherit; padding: 0; background: none; }
+.paper .face { display: block; padding: 22px 24px; background: var(--paper); box-shadow: 0 2px 0 rgb(0 0 0 / .08), 0 18px 30px -12px rgb(0 0 0 / .6); background-image: repeating-linear-gradient(transparent 0 27px, rgb(40 60 140 / .13) 27px 28px); }
+.paper.card .face { background-image: none; padding: 26px 26px 22px; }
+.paper small { display: block; font: 500 10px/1.4 "JetBrains Mono", monospace; letter-spacing: .12em; text-transform: uppercase; color: #5a5f6e; }
+.paper b { display: block; font: 400 34px/1 "Instrument Serif", serif; margin: 6px 0 8px; }
+.paper i { font: 700 22px/1.1 Caveat, cursive; color: #2141c7; font-style: normal; }
+.paper:focus-visible { outline: 2px dashed var(--blue); outline-offset: 4px; }
+
+/* writing on the mat */
+#hello { position: absolute; pointer-events: none; }
+#hello h1 { font: 400 clamp(42px, 5.4vw, 86px)/.92 "Instrument Serif", serif; letter-spacing: -.01em; }
+#hello h1 em { color: var(--blue); }
+#hello p { margin-top: 16px; font-size: clamp(15px, 1.25vw, 18px); color: rgb(244 245 247 / .78); max-width: 34ch; }
+.pen { position: absolute; font: 700 26px/1.05 Caveat, cursive; color: rgb(244 245 247 / .8); pointer-events: none; transform: rotate(-6deg); }
+.pen svg { display: block; overflow: visible; }
+
+header { position: fixed; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; align-items: center; padding: 22px clamp(18px, 3vw, 40px); z-index: 900; pointer-events: none; }
+header * { pointer-events: auto; }
+.mark { font: italic 400 26px/1 "Instrument Serif", serif; text-decoration: none; }
+nav { display: flex; gap: 6px; }
+nav a { font: 500 13px/1 Archivo; text-decoration: none; padding: 10px 14px; border: 1px solid rgb(244 245 247 / .16); border-radius: 99px; background: rgb(7 9 15 / .35); backdrop-filter: blur(8px); }
+nav a:hover { background: var(--white); color: var(--ink); }
+#hint { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); font: 500 11px/1 "JetBrains Mono", monospace; letter-spacing: .14em; text-transform: uppercase; color: rgb(244 245 247 / .6); z-index: 900; transition: opacity .8s; pointer-events: none; white-space: nowrap; }
+
+/* the lab sheet that opens when you pick something up */
+#veil { position: fixed; inset: 0; background: rgb(4 6 12 / .55); backdrop-filter: blur(3px); opacity: 0; pointer-events: none; transition: opacity .45s; z-index: 950; }
+#sheet { position: fixed; z-index: 960; left: 50%; bottom: 0; width: min(680px, 94vw); max-height: 88svh; overflow: auto; overscroll-behavior: contain; color: #16181e; background: var(--paper);
+  background-image: linear-gradient(90deg, transparent 54px, rgb(200 40 40 / .25) 54px 55px, transparent 55px), repeating-linear-gradient(transparent 0 31px, rgb(40 60 140 / .12) 31px 32px);
+  padding: 34px 34px 40px 76px; border-radius: 3px 3px 0 0; box-shadow: 0 -30px 80px -20px rgb(0 0 0 / .7);
+  transform: translate(-50%, 130%) rotate(3deg); visibility: hidden; transition: transform .65s cubic-bezier(.2, .9, .25, 1.05), visibility 0s .65s; }
+.open #veil { opacity: 1; pointer-events: auto; }
+.open #sheet { transform: translate(-50%, 0) rotate(-.8deg); visibility: visible; transition-delay: 0s; }
+#sheet .x { position: sticky; top: 0; float: right; margin: -14px -14px 0 0; width: 40px; height: 40px; border-radius: 50%; border: 1px solid rgb(22 24 30 / .2); background: var(--paper); font: 400 22px/1 Archivo; cursor: pointer; color: inherit; }
+#sheet .kick { font: 500 11px/1.4 "JetBrains Mono", monospace; letter-spacing: .12em; text-transform: uppercase; color: #5a5f6e; }
+#sheet h2 { font: 400 clamp(40px, 6vw, 60px)/.95 "Instrument Serif", serif; margin: 10px 0 16px; max-width: 12ch; }
+#sheet .lead { font-size: 18px; line-height: 1.55; max-width: 46ch; }
+#sheet .big { display: flex; gap: 26px; flex-wrap: wrap; margin: 26px 0 8px; }
+#sheet .big div { font: 700 44px/1 Caveat, cursive; color: #2141c7; }
+#sheet .big span { display: block; font: 400 13px/1.3 Archivo; color: #5a5f6e; max-width: 16ch; margin-top: 4px; }
+#sheet ul { margin: 18px 0 0; padding-left: 18px; line-height: 1.6; }
+#sheet li { margin: 6px 0; }
+#sheet .links { margin-top: 24px; display: flex; gap: 10px; flex-wrap: wrap; }
+#sheet .links a { font: 500 13px/1 Archivo; padding: 11px 15px; border-radius: 99px; text-decoration: none; background: #16181e; color: var(--paper); }
+#sheet .links a.ghost { background: none; color: inherit; border: 1px solid rgb(22 24 30 / .25); }
+#sheet .spin { float: right; width: 190px; height: 190px; margin: -6px -10px 0 10px; shape-outside: circle(45%); }
+#sheet table { border-collapse: collapse; margin-top: 16px; font-size: 14px; width: 100%; }
+#sheet td, #sheet th { text-align: left; padding: 8px 10px 8px 0; border-bottom: 1px solid rgb(22 24 30 / .14); vertical-align: top; }
+#sheet th { font: 500 10px/1 "JetBrains Mono", monospace; letter-spacing: .12em; text-transform: uppercase; color: #5a5f6e; }
+#sheet .note { font: 700 24px/1.15 Caveat, cursive; color: #b3261e; margin-top: 18px; transform: rotate(-1.5deg); }
+@media (max-width: 640px) {
+  #sheet { padding: 28px 22px 34px 50px; background-image: linear-gradient(90deg, transparent 34px, rgb(200 40 40 / .25) 34px 35px, transparent 35px), repeating-linear-gradient(transparent 0 31px, rgb(40 60 140 / .12) 31px 32px); }
+  #sheet .spin { width: 120px; height: 120px; }
+  nav a.wide { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { #sheet { transition: none; } }
+</style>
+</head>
+<body>
+<header>
+  <a class="mark" href="#" aria-label="Meichel, top">meichel.</a>
+  <nav aria-label="Links"><a class="wide" href="../">Scroll version</a><a href="https://github.com/meicheln" target="_blank" rel="noopener">GitHub ↗</a></nav>
+</header>
+
+<main id="desk" aria-label="Lab bench with five projects">
+  <div id="plate"><img src="img/plate.webp" alt=""></div>
+  <div id="hello">
+    <h1>Meichel<br>builds <em>sensors</em> &amp; the software around them.</h1>
+    <p>Biomedical engineering student at ITERA, Lampung. Five things I made are lying on my bench. Pick one up; I publish the numbers even when they come out bad.</p>
+  </div>
+  <div class="pen" id="pen">grab one,<br>throw it
+    <svg width="120" height="60" viewBox="0 0 120 60" aria-hidden="true"><path d="M6 8 C 30 50, 70 54, 108 34" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M96 26 L109 34 L95 43" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </div>
+</main>
+<div id="hint">drag · throw · click to open</div>
+
+<div id="veil"></div>
+<article id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" tabindex="-1"></article>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id), desk = $('desk'), plate = $('plate');
+  const P = 0.62, D = 11, OBJ_D = 6, T = Math.tan(Math.PI / 12), SINP = Math.sin(P), COSP = Math.cos(P);
+  const H0 = D * SINP, Z0 = D * COSP;   // camera height and distance from the bench centre, as rendered in Blender
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let W, H, Hs, cx, cy, narrow, SC;
+
+  // bench <-> screen, the same camera the plate and the objects were rendered with
+  const depth = z => H0 * SINP - (z - Z0) * COSP;
+  const project = (x, z) => { const dp = depth(z), up = -H0 * COSP - (z - Z0) * SINP; return { X: cx + x / (dp * T) * Hs / 2, Y: cy - up / (dp * T) * Hs / 2, dp }; };
+  const ground = (X, Y) => {
+    const nx = (X - cx) / (Hs / 2) * T, ny = (cy - Y) / (Hs / 2) * T;
+    const dy = Math.min(-0.05, -SINP + ny * COSP), dz = -COSP - ny * SINP, t = H0 / -dy;
+    return { x: t * nx, z: Z0 + t * dz };
+  };
+  const ppu = dp => Hs / (2 * dp * T);   // pixels per bench unit at a depth
+
+  function layout() {
+    W = innerWidth; H = innerHeight; narrow = W / H < 0.9;
+    Hs = narrow ? H * 0.78 : Math.max(H, W / 1.6);
+    cx = W / 2; cy = narrow ? H - Hs / 2 : H / 2;
+    SC = narrow ? 0.5 : 0.68;   // shortcut: objects are shown at toy scale so five fit on one bench
+    Object.assign(plate.style, { width: Hs * 1.6 + 'px', height: Hs + 'px', left: cx - Hs * 0.8 + 'px', top: cy - Hs / 2 + 'px' });
+    const hello = $('hello'), pen = $('pen');
+    if (narrow) { Object.assign(hello.style, { left: '20px', top: '78px', right: '20px', maxWidth: 'none' }); pen.style.display = 'none'; }
+    else { Object.assign(hello.style, { left: 'clamp(24px, 5vw, 80px)', top: '17vh', right: 'auto', maxWidth: 'min(44vw, 660px)' }); Object.assign(pen.style, { left: '34vw', top: '62vh', display: '' }); }
+  }
+  addEventListener('resize', layout); layout();
+
+  // ---------- the lab sheets ----------
+  const OBJ = [
+    { key: 'qcm', tag: 'QCM sensor', kick: 'Hardware · Jun 2026 · designed + simulated', title: 'QCM Cyclohexane Sensor',
+      lead: 'A 10 MHz quartz crystal with a polymer coating, kept oscillating by a Pierce circuit. Vapour that sticks to the coating adds mass, and the frequency drops.',
+      big: [['0.2264', 'Hz lost per ng/cm² of vapour'], ['22.8×', 'start-up margin in my own solver'], ['93 µW', 'drive level after the fix']],
+      list: ['My own Python solver puts it at 10.001410 MHz.', 'It caught the crystal being driven at 213 µW; raising R3 from 1 kΩ to 3.3 kΩ brings that down to 93 µW.', 'Pierce oscillator drawn in EasyEDA Pro and verified in simulation.'],
+      links: [['Breathe on it (demo)', '../#qcm-more']] },
+    { key: 'stocksense', tag: 'StockSense', kick: 'Software · Sep 2026 · public on GitHub', title: 'StockSense',
+      lead: 'A self-hosted scanner for the Indonesia Stock Exchange that reports how often it is wrong.',
+      big: [['−96.3%', 'what a naive entry rule lost'], ['3,572', 'backtested trades'], ['55', 'liquid IDX stocks']],
+      list: ['Five separately audited ML models and foreign-flow tracking.', 'The app shows the failed backtest instead of hiding it.'],
+      note: 'yes, it really lost 96.3%. that is the point.',
+      links: [['github.com/meicheln/stocksense ↗', 'https://github.com/meicheln/stocksense', 1], ['Replay the backtest', '../#stocksense-more']] },
+    { key: 'rutin', tag: 'Rutin', kick: 'Android app · Sep 2026 · 517 checks passing', title: 'Rutin',
+      lead: 'My whole day in one app: routine, money, thesis, training, and a Claude assistant that logs from plain sentences.',
+      big: [['517', 'checks, all passing'], ['0', 'dependencies: one HTML file'], ['90 min', 'gym cap, enforced by a test']],
+      list: ['Packaged as an Android app; it works fully offline.', 'The training program\'s safety rules are tests: gym under 90 minutes, basketball under 120, a weekly cap on jump contacts. Break one and the build fails.', 'Reply from the lock screen: its own parser understands "25rb nasi goreng" with no signal.'],
+      links: [['Try the lock-screen reply', '../#rutin-more']] },
+    { key: 'depot', tag: 'Depot Air WA', kick: 'Small business · Oct 2026 · running', title: 'Depot Air WA',
+      lead: 'Customers of our refill water depot order on WhatsApp. The app reads the chat, records the order, replies, and fills a daily report in Google Sheets.',
+      big: [['19 L', 'one galon'], ['WhatsApp', 'where the orders arrive'], ['Daily', 'report filled in Google Sheets']],
+      list: ['Built on Baileys (WhatsApp Web) with a small local dashboard.', 'The same parser and replies run in the demo.'],
+      links: [['Send an order (demo)', '../#depot-more']] },
+    { key: 'trading', tag: 'Trading lab', kick: 'Research · Oct 2026 · ongoing', title: 'Trading Research Lab',
+      lead: 'Before trusting an idea with money, I check whether it beats a coin flip.',
+      big: [['469', 'trades from my indicator'], ['8', 'pair and timeframe sets'], ['33.3%', 'break-even at 1R risk for 2R']],
+      list: ['Every result is compared with a random-walk baseline.', 'Pine Script indicators, MT5 Expert Advisors, Python backtesters, and an MCP server for live market data.'],
+      links: [['Simulate 469 random trades', '../#trading-more']] },
+  ];
+  const PAPERS = [
+    { key: 'about', html: '<small>Datasheet · Rev 1.4</small><b>About me</b><i>where hardware meets data →</i>', title: 'About',
+      sheet: `<p class="kick">MEICHEL-2026 · Biomedical Engineering · ITERA · Lampung</p><h2 id="sheet-title">About</h2>
+        <p class="lead">I like projects where a number tells you whether you were right: a crystal's frequency, a backtest's return, an order that did or didn't get recorded.</p>
+        <ul><li>Designs analog front-ends and verifies them in simulation before soldering.</li><li>Builds data tools in Python, with tests for look-ahead leakage and exchange rounding rules.</li><li>Ships small apps in plain JavaScript and Node that keep working offline and without an API key.</li><li>Automates small-business work with WhatsApp and Google Sheets.</li><li>Publishes the disappointing result next to the good one.</li></ul>
+        <table><thead><tr><th>Area</th><th>Tools</th></tr></thead><tbody>
+        <tr><td>Hardware</td><td>EasyEDA Pro, Pierce oscillator design, Arduino</td></tr>
+        <tr><td>Software</td><td>Python, JavaScript, Node.js, Capacitor (Android), Supabase, Playwright, Apps Script</td></tr>
+        <tr><td>Data</td><td>scikit-learn, backtesting, Pine Script, MQL5, MCP servers</td></tr></tbody></table>` },
+    { key: 'contact', card: 1, html: '<small>Biomedical Engineering · ITERA</small><b>Meichel</b><i>github.com/meicheln</i>', title: 'Contact',
+      sheet: `<p class="kick">Contact</p><h2 id="sheet-title">Work with me</h2>
+        <p class="lead">Open to freelance work in embedded electronics, data tools and small web apps.</p>
+        <div class="links"><a href="https://github.com/meicheln" target="_blank" rel="noopener">github.com/meicheln ↗</a></div>` },
+  ];
+
+  const body = document.documentElement, sheet = $('sheet');
+  let opened = null, spinTimer = 0;
+  function open(b) {
+    opened = b;
+    let html;
+    if (b.kind === 'paper') html = b.def.sheet;
+    else {
+      const o = b.def;
+      html = `<img class="spin" alt="" src="${b.frames[b.frame].src}"><p class="kick">${o.kick}</p><h2 id="sheet-title">${o.title}</h2><p class="lead">${o.lead}</p>
+        <div class="big">${o.big.map(([n, t]) => `<div>${n}<span>${t}</span></div>`).join('')}</div>
+        <ul>${o.list.map(l => `<li>${l}</li>`).join('')}</ul>${o.note ? `<p class="note">${o.note}</p>` : ''}
+        <div class="links">${o.links.map(([t, h, ext]) => `<a${ext ? ' target="_blank" rel="noopener"' : ' class="ghost"'} href="${h}">${t}</a>`).join('')}</div>`;
+    }
+    sheet.innerHTML = '<button class="x" aria-label="Put it back">×</button>' + html;
+    sheet.querySelector('.x').onclick = close;
+    sheet.scrollTop = 0;
+    body.classList.add('open');
+    setTimeout(() => sheet.focus({ preventScroll: true }), 50);
+    clearInterval(spinTimer);
+    const sp = sheet.querySelector('.spin');
+    if (sp && !reduce) { let f = b.frame; spinTimer = setInterval(() => { f = (f + 1) % b.frames.length; sp.src = b.frames[f].src; }, 110); }
+  }
+  function close() {
+    if (!opened) return;
+    body.classList.remove('open'); clearInterval(spinTimer);
+    const back = opened.btn; opened = null; back.focus({ preventScroll: true });
+  }
+  $('veil').onclick = close;
+  addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+
+  // ---------- bodies on the bench ----------
+  const bodies = [];
+  // where things start, as fractions of the screen, so any aspect ratio gets a tidy-messy bench
+  const START = [[0.58, 0.46], [0.77, 0.4], [0.9, 0.62], [0.66, 0.74], [0.86, 0.88]];
+  const START_N = [[0.3, 0.52], [0.72, 0.5], [0.27, 0.68], [0.73, 0.7], [0.5, 0.82]];
+  const PSTART = [[0.17, 0.88, -9], [0.42, 0.86, 7]], PSTART_N = [[0.3, 0.93, -8], [0.74, 0.95, 6]];
+  const at = ([fx, fy]) => { const g = ground(W * fx, H * fy); return [g.x, g.z]; };
+
+  fetch('img/desk.json').then(r => r.json()).then(meta => {
+    OBJ.forEach((def, i) => {
+      const m = meta[i];
+      if (!m) return;   // not rendered yet
+      const el = document.createElement('div');
+      el.className = 'body obj';
+      el.innerHTML = `<img alt=""><button aria-label="Open ${def.tag}"></button><span class="tag">${def.tag}</span>`;
+      desk.append(el);
+      const frames = [];
+      for (let k = 0; k < meta.turns; k++) { const im = new Image(); im.src = `img/${i}/${String(k).padStart(2, '0')}.webp`; frames.push(im); }
+      const [x, z] = at((narrow ? START_N : START)[i]);
+      const b = { kind: 'obj', def, el, img: el.querySelector('img'), btn: el.querySelector('button'), tag: el.querySelector('.tag'), frames, foot: m.foot, hU: m.h,
+        x, z, vx: 0, vz: 0, y: reduce ? 0 : 3 + i * 0.9, vy: 0, r: 0.5 * SC / 0.52, ang: [1, 14, 15, 1, 1][i] / meta.turns * Math.PI * 2,   // start facing the camera, slightly turned
+        w: 0, frame: -1 };
+      bodies.push(b); bind(b);
+    });
+    PAPERS.forEach((def, i) => {
+      const el = document.createElement('button');
+      el.className = `body paper${def.card ? ' card' : ''}`;
+      el.setAttribute('aria-label', 'Open ' + def.title);
+      el.innerHTML = `<span class="face">${def.html}</span>`;
+      desk.append(el);
+      const [fx, fy, a] = (narrow ? PSTART_N : PSTART)[i], [x, z] = at([fx, fy]);
+      const b = { kind: 'paper', def, el, btn: el, x, z, vx: 0, vz: 0, y: reduce ? 0 : 2.5 + i, vy: 0, r: 0.85 * SC / 0.52, ang: a, w: 0 };
+      bodies.push(b); bind(b);
+    });
+    requestAnimationFrame(tick);
+  });
+
+  // drag, throw, click
+  let held = null, touched = false;
+  function bind(b) {
+    const grab = b.kind === 'obj' ? b.btn : b.el;
+    grab.addEventListener('pointerdown', e => {
+      if (opened || e.button > 0) return;
+      e.preventDefault(); grab.setPointerCapture(e.pointerId);
+      const g = ground(e.clientX, e.clientY);
+      held = { b, ox: b.x - g.x, oz: b.z - g.z, sx: e.clientX, sy: e.clientY, t: performance.now(), moved: 0, last: performance.now() };
+      b.y = 0; b.vy = 0; b.vx = b.vz = 0;
+      desk.classList.add('dragging');
+      if (!touched) { touched = true; $('hint').style.opacity = 0; $('pen').style.transition = 'opacity .8s'; $('pen').style.opacity = 0; }
+    });
+    grab.addEventListener('pointermove', e => {
+      if (!held || held.b !== b) return;
+      const now = performance.now(), dt = Math.max(0.008, (now - held.last) / 1000), g = ground(e.clientX, e.clientY);
+      const nx = g.x + held.ox, nz = g.z + held.oz;
+      b.vx = b.vx * 0.5 + (nx - b.x) / dt * 0.5; b.vz = b.vz * 0.5 + (nz - b.z) / dt * 0.5;
+      b.x = nx; b.z = nz; held.last = now;
+      held.moved = Math.max(held.moved, Math.hypot(e.clientX - held.sx, e.clientY - held.sy));
+    });
+    const up = e => {
+      if (!held || held.b !== b) return;
+      desk.classList.remove('dragging');
+      const click = held.moved < 6 && performance.now() - held.t < 400;
+      if (performance.now() - held.last > 80) b.vx = b.vz = 0;   // released after stopping: it stays put
+      const sp = Math.hypot(b.vx, b.vz), cap = 16;
+      if (sp > cap) { b.vx *= cap / sp; b.vz *= cap / sp; }
+      b.w = b.kind === 'obj' ? b.vx * 1.4 + (Math.random() - 0.5) * sp * 0.6 : b.vx * 9;
+      held = null;
+      if (click) { b.vx = b.vz = 0; open(b); }
+    };
+    grab.addEventListener('pointerup', up); grab.addEventListener('pointercancel', up);
+    grab.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(b); } });
+    if (b.kind === 'obj') { grab.addEventListener('pointerenter', () => b.el.classList.add('hot')); grab.addEventListener('pointerleave', () => b.el.classList.remove('hot')); }
+  }
+
+  let prev = performance.now(), t0 = prev;
+  function tick(now) {
+    requestAnimationFrame(tick);
+    const dt = Math.min(0.033, (now - prev) / 1000); prev = now;
+    const zFar = ground(cx, narrow ? H * 0.38 : H * 0.3).z, zNear = ground(cx, H - 30).z;
+    for (const b of bodies) {
+      if (b.y > 0 || b.vy) {   // the drop at load, staggered
+        if (now - t0 > 250 + bodies.indexOf(b) * 140) { b.vy -= 32 * dt; b.y += b.vy * dt; if (b.y < 0) { b.y = 0; b.vy = Math.abs(b.vy) > 3 ? -b.vy * 0.28 : 0; } }
+      }
+      if (held?.b !== b) {
+        b.x += b.vx * dt; b.z += b.vz * dt;
+        const f = Math.exp(-2.6 * dt); b.vx *= f; b.vz *= f;
+      }
+      b.ang += (b.w + (held?.b === b ? b.vx * 0.5 : 0)) * dt; b.w *= Math.exp(-1.8 * dt);
+    }
+    // knock into each other
+    for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) {
+      const a = bodies[i], c = bodies[j], dx = c.x - a.x, dz = c.z - a.z, d = Math.hypot(dx, dz), min = a.r + c.r;
+      if (d >= min || d < 1e-4 || a.y > 0.3 || c.y > 0.3) continue;
+      const nx = dx / d, nz = dz / d, push = min - d;
+      const ka = held?.b === a ? 0 : held?.b === c ? 1 : 0.5, kc = 1 - ka;
+      a.x -= nx * push * ka; a.z -= nz * push * ka; c.x += nx * push * kc; c.z += nz * push * kc;
+      const rv = (c.vx - a.vx) * nx + (c.vz - a.vz) * nz;
+      if (rv < 0) {
+        const imp = -rv * 0.8;
+        if (held?.b !== a) { a.vx -= nx * imp * (ka ? 1 : 0.5); a.vz -= nz * imp * (ka ? 1 : 0.5); a.w -= imp * 0.8; }
+        if (held?.b !== c) { c.vx += nx * imp * (kc ? 1 : 0.5); c.vz += nz * imp * (kc ? 1 : 0.5); c.w += imp * 0.8; }
+      }
+    }
+    for (const b of bodies) {   // after the knocks, so nothing gets pushed off the bench
+      const xm = ((W / 2 - 24) / (Hs / 2)) * T * depth(b.z) - b.r;
+      if (b.x < -xm) { b.x = -xm; b.vx = Math.abs(b.vx) * 0.5; }
+      if (b.x > xm) { b.x = xm; b.vx = -Math.abs(b.vx) * 0.5; }
+      if (b.z < zFar + b.r) { b.z = zFar + b.r; b.vz = Math.abs(b.vz) * 0.5; }
+      if (b.z > zNear - b.r * 0.4) { b.z = zNear - b.r * 0.4; b.vz = -Math.abs(b.vz) * 0.5; }
+    }
+    for (const b of bodies) {
+      const p = project(b.x, b.z), u = ppu(p.dp), lift = (b.y + (held?.b === b ? 0.12 : 0)) * COSP * u;
+      b.el.style.zIndex = 100 + Math.round(b.z * 20) + (held?.b === b ? 300 : 0);
+      if (b.kind === 'obj') {
+        const F = Hs * OBJ_D / p.dp * SC, n = b.frames.length, fr = ((Math.round(b.ang / (2 * Math.PI) * n) % n) + n) % n;
+        if (fr !== b.frame && b.frames[fr].complete) { b.img.src = b.frames[fr].src; b.frame = fr; }
+        const left = p.X - b.foot[0] * F, top = p.Y - (1 - b.foot[1]) * F - lift;
+        b.el.style.transform = `translate(${left.toFixed(1)}px,${top.toFixed(1)}px)`;
+        b.el.style.opacity = b.y > 2.4 ? 0 : 1;
+        b.img.style.width = b.img.style.height = F + 'px';
+        const hpx = b.hU * COSP * u * SC, bw = hpx * 0.8;   // the object's own height on screen
+        Object.assign(b.btn.style, { width: bw + 'px', height: hpx + 'px', left: b.foot[0] * F - bw / 2 + 'px', top: (1 - b.foot[1]) * F - hpx + 'px' });
+        Object.assign(b.tag.style, { left: b.foot[0] * F + 'px', top: (1 - b.foot[1]) * F + 14 + 'px' });
+      } else {
+        const s = u / 300 * (narrow ? 1.3 : 1.25);   // a sheet is about 1.25 units wide
+        b.el.style.transform = `translate(${p.X.toFixed(1)}px,${(p.Y - lift).toFixed(1)}px) scale(${s.toFixed(3)}) scaleY(${SINP.toFixed(3)}) rotate(${b.ang.toFixed(2)}deg) translate(-50%,-50%)`;
+        b.el.style.opacity = b.y > 2.4 ? 0 : 1;
+      }
+    }
+  }
+})();
+</script>
+</body>
+</html>
