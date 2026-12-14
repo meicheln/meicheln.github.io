@@ -6,7 +6,7 @@
 <title>Meichel · the bench</title>
 <meta name="description" content="Meichel, biomedical engineering student at ITERA, Lampung. Five projects on a lab bench: pick one up.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400..700&family=Caveat:wght@500;700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400..700&family=Bebas+Neue&family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Caveat:wght@500;700&family=Fraunces:ital,opsz,wght@0,9..144,400..900;1,9..144,400..900&family=IBM+Plex+Mono:wght@400;600&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@400..700&display=swap" rel="stylesheet">
 <link rel="preload" as="image" href="img/plate.webp">
 <style>
 :root { --ink: #07090f; --white: #f4f5f7; --blue: #8fa6ff; --deep: #0f2266; --paper: #f1efe8; }
@@ -23,10 +23,10 @@ a { color: inherit; }
 .obj img { position: absolute; left: 0; top: 0; pointer-events: none; transition: filter .3s; }
 .obj button { position: absolute; border: 0; background: none; padding: 0; cursor: grab; border-radius: 40%; }
 .obj button:focus-visible { outline: 2px dashed var(--blue); outline-offset: 6px; }
-.obj.hot img { filter: brightness(1.12) drop-shadow(0 0 18px rgb(143 166 255 / .25)); }
+.obj.hot img { filter: brightness(1.12) drop-shadow(0 0 22px color-mix(in srgb, var(--acc) 45%, transparent)); }
 .dragging, .dragging button { cursor: grabbing !important; }
 .tag { position: absolute; font: 500 11px/1 "JetBrains Mono", monospace; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; color: rgb(244 245 247 / .0); transform: translate(-50%, 0); transition: color .3s; pointer-events: none; }
-.obj.hot .tag, .obj:focus-within .tag { color: rgb(244 245 247 / .85); }
+.obj.hot .tag, .obj:focus-within .tag { color: var(--acc); }
 
 .paper { width: 300px; transform-origin: 0 0; cursor: grab; color: #1a1c22; border: 0; text-align: left; font: inherit; padding: 0; background: none; }
 .paper .face { display: block; padding: 22px 24px; background: var(--paper); box-shadow: 0 2px 0 rgb(0 0 0 / .08), 0 18px 30px -12px rgb(0 0 0 / .6); background-image: repeating-linear-gradient(transparent 0 27px, rgb(40 60 140 / .13) 27px 28px); }
@@ -39,7 +39,11 @@ a { color: inherit; }
 /* writing on the mat */
 #hello { position: absolute; pointer-events: none; }
 #hello h1 { font: 400 clamp(42px, 5.4vw, 86px)/.92 "Instrument Serif", serif; letter-spacing: -.01em; }
-#hello h1 em { color: var(--blue); }
+#hello h1 .w-name { font: 800 1.12em/.9 "Bricolage Grotesque", sans-serif; letter-spacing: -.045em; }
+#hello h1 em { font-style: normal; }
+#hello h1 .w-qcm { font: 600 .82em/1 "IBM Plex Mono", monospace; letter-spacing: -.04em; color: #ff8a3d; }
+#hello h1 .w-stock { font: italic 800 .96em/1 Fraunces, serif; color: #ff6a5c; }
+#hello h1 .w-soft { font: 700 .9em/1 "Space Grotesk", sans-serif; letter-spacing: -.03em; color: #7cc8ff; }
 #hello p { margin-top: 16px; font-size: clamp(15px, 1.25vw, 18px); color: rgb(244 245 247 / .78); max-width: 34ch; }
 .pen { position: absolute; font: 700 26px/1.05 Caveat, cursive; color: rgb(244 245 247 / .8); pointer-events: none; transform: rotate(-6deg); }
 .pen svg { display: block; overflow: visible; }
@@ -54,33 +58,52 @@ nav a:hover { background: var(--white); color: var(--ink); }
 
 /* the lab sheet that opens when you pick something up */
 #veil { position: fixed; inset: 0; background: rgb(4 6 12 / .55); backdrop-filter: blur(3px); opacity: 0; pointer-events: none; transition: opacity .45s; z-index: 950; }
-#sheet { position: fixed; z-index: 960; left: 50%; bottom: 0; width: min(680px, 94vw); max-height: 88svh; overflow: auto; overscroll-behavior: contain; color: #16181e; background: var(--paper);
-  background-image: linear-gradient(90deg, transparent 54px, rgb(200 40 40 / .25) 54px 55px, transparent 55px), repeating-linear-gradient(transparent 0 31px, rgb(40 60 140 / .12) 31px 32px);
+#sheet { --pp: var(--paper); --ink2: #16181e; --acc: #2141c7; --mut: #5a5f6e; --hf: 400 clamp(40px, 6vw, 60px)/.95 "Instrument Serif", serif; --nf: 700 44px/1 Caveat, cursive;
+  --bgi: linear-gradient(90deg, transparent 54px, rgb(200 40 40 / .25) 54px 55px, transparent 55px), repeating-linear-gradient(transparent 0 31px, rgb(40 60 140 / .12) 31px 32px);
+  position: fixed; z-index: 960; left: 50%; bottom: 0; width: min(680px, 94vw); max-height: 88svh; overflow: auto; overscroll-behavior: contain; color: var(--ink2); background-color: var(--pp); background-image: var(--bgi);
   padding: 34px 34px 40px 76px; border-radius: 3px 3px 0 0; box-shadow: 0 -30px 80px -20px rgb(0 0 0 / .7);
   transform: translate(-50%, 130%) rotate(3deg); visibility: hidden; transition: transform .65s cubic-bezier(.2, .9, .25, 1.05), visibility 0s .65s; }
 .open #veil { opacity: 1; pointer-events: auto; }
 .open #sheet { transform: translate(-50%, 0) rotate(-.8deg); visibility: visible; transition-delay: 0s; }
-#sheet .x { position: sticky; top: 0; float: right; margin: -14px -14px 0 0; width: 40px; height: 40px; border-radius: 50%; border: 1px solid rgb(22 24 30 / .2); background: var(--paper); font: 400 22px/1 Archivo; cursor: pointer; color: inherit; }
-#sheet .kick { font: 500 11px/1.4 "JetBrains Mono", monospace; letter-spacing: .12em; text-transform: uppercase; color: #5a5f6e; }
-#sheet h2 { font: 400 clamp(40px, 6vw, 60px)/.95 "Instrument Serif", serif; margin: 10px 0 16px; max-width: 12ch; }
+#sheet .x { position: sticky; top: 0; float: right; margin: -14px -14px 0 0; width: 40px; height: 40px; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--ink2) 25%, transparent); background: var(--pp); font: 400 22px/1 Archivo; cursor: pointer; color: inherit; }
+#sheet .kick { font: 500 11px/1.4 "JetBrains Mono", monospace; letter-spacing: .12em; text-transform: uppercase; color: var(--mut); }
+#sheet h2 { font: var(--hf); letter-spacing: var(--hls, 0); margin: 10px 0 16px; max-width: 12ch; }
 #sheet .lead { font-size: 18px; line-height: 1.55; max-width: 46ch; }
 #sheet .big { display: flex; gap: 26px; flex-wrap: wrap; margin: 26px 0 8px; }
-#sheet .big div { font: 700 44px/1 Caveat, cursive; color: #2141c7; }
-#sheet .big span { display: block; font: 400 13px/1.3 Archivo; color: #5a5f6e; max-width: 16ch; margin-top: 4px; }
+#sheet .big div { font: var(--nf); letter-spacing: var(--nls, 0); color: var(--acc); }
+#sheet .big span { display: block; font: 400 13px/1.3 Archivo; letter-spacing: 0; color: var(--mut); max-width: 16ch; margin-top: 4px; }
 #sheet ul { margin: 18px 0 0; padding-left: 18px; line-height: 1.6; }
 #sheet li { margin: 6px 0; }
 #sheet .links { margin-top: 24px; display: flex; gap: 10px; flex-wrap: wrap; }
-#sheet .links a { font: 500 13px/1 Archivo; padding: 11px 15px; border-radius: 99px; text-decoration: none; background: #16181e; color: var(--paper); }
-#sheet .links a.ghost { background: none; color: inherit; border: 1px solid rgb(22 24 30 / .25); }
-#sheet .spin { float: right; width: 190px; height: 190px; margin: -6px -10px 0 10px; shape-outside: circle(45%); }
+#sheet .links a { font: 500 13px/1 Archivo; padding: 11px 15px; border-radius: 99px; text-decoration: none; background: var(--ink2); color: var(--pp); }
+#sheet .links a.ghost { background: none; color: inherit; border: 1px solid color-mix(in srgb, var(--ink2) 30%, transparent); }
+#sheet li::marker { color: var(--acc); }
+/* every project gets its own paper, ink and type */
+#sheet.t-qcm { --pp: #f3e7a6; --ink2: #2a2411; --acc: #e0520e; --mut: #7a6a2a; --hf: 600 clamp(32px, 4.8vw, 48px)/1.02 "IBM Plex Mono", monospace; --hls: -.04em; --nf: 600 38px/1 "IBM Plex Mono", monospace; --nls: -.05em;
+  --bgi: repeating-linear-gradient(0deg, rgb(224 82 14 / .28) 0 1px, transparent 1px 50px), repeating-linear-gradient(90deg, rgb(224 82 14 / .28) 0 1px, transparent 1px 50px), repeating-linear-gradient(0deg, rgb(224 82 14 / .12) 0 1px, transparent 1px 10px), repeating-linear-gradient(90deg, rgb(224 82 14 / .12) 0 1px, transparent 1px 10px); }
+#sheet.t-stocksense { --pp: #efe3cc; --ink2: #1b1713; --acc: #c42a1c; --mut: #6d6050; --hf: 900 clamp(48px, 7vw, 76px)/.88 Fraunces, serif; --hls: -.03em; --nf: italic 800 46px/1 Fraunces, serif;
+  --bgi: none; border-top: 9px double #1b1713; }
+#sheet.t-rutin { --pp: #dbe4cb; --ink2: #1b2a1d; --acc: #2c6a37; --mut: #586a51; --hf: 800 clamp(48px, 7vw, 74px)/.9 "Bricolage Grotesque", sans-serif; --hls: -.05em; --nf: 800 48px/1 "Bricolage Grotesque", sans-serif; --nls: -.04em;
+  --bgi: radial-gradient(rgb(44 106 55 / .28) 1.2px, transparent 1.6px); background-size: 18px 18px; }
+#sheet.t-depot { --pp: #d9eaf6; --ink2: #0b2a3f; --acc: #0a73bd; --mut: #4b6a80; --hf: 700 clamp(42px, 6vw, 64px)/.95 "Space Grotesk", sans-serif; --hls: -.045em; --nf: 700 44px/1 "Space Grotesk", sans-serif; --nls: -.04em;
+  --bgi: repeating-linear-gradient(transparent 0 31px, rgb(10 115 189 / .16) 31px 32px), radial-gradient(120% 60% at 100% 0, rgb(10 115 189 / .16), transparent 60%); }
+#sheet.t-trading { --pp: #121212; --ink2: #ebe4d2; --acc: #d8b45f; --mut: #9a917c; --hf: 400 clamp(60px, 10vw, 104px)/.86 "Bebas Neue", sans-serif; --hls: .01em; --nf: 400 58px/1 "Bebas Neue", sans-serif;
+  --bgi: repeating-linear-gradient(90deg, rgb(216 180 95 / .07) 0 1px, transparent 1px 64px), radial-gradient(90% 70% at 85% 0, rgb(216 180 95 / .14), transparent 60%); }
+#sheet.t-stocksense { padding-top: 46px; }
+#sheet.t-stocksense .lead { font-family: Fraunces, serif; font-size: 19px; }
+#sheet .spin { float: right; width: 190px; height: 190px; margin: -6px -10px 0 10px; shape-outside: circle(45%); -webkit-mask-image: radial-gradient(closest-side, #000 62%, transparent); mask-image: radial-gradient(closest-side, #000 62%, transparent); }   /* hides the edge of the baked shadow-catcher tint */
+#sheet { scrollbar-color: color-mix(in srgb, var(--ink2) 35%, transparent) transparent; }
 #sheet table { border-collapse: collapse; margin-top: 16px; font-size: 14px; width: 100%; }
 #sheet td, #sheet th { text-align: left; padding: 8px 10px 8px 0; border-bottom: 1px solid rgb(22 24 30 / .14); vertical-align: top; }
 #sheet th { font: 500 10px/1 "JetBrains Mono", monospace; letter-spacing: .12em; text-transform: uppercase; color: #5a5f6e; }
 #sheet .note { font: 700 24px/1.15 Caveat, cursive; color: #b3261e; margin-top: 18px; transform: rotate(-1.5deg); }
 @media (max-width: 640px) {
-  #sheet { padding: 28px 22px 34px 50px; background-image: linear-gradient(90deg, transparent 34px, rgb(200 40 40 / .25) 34px 35px, transparent 35px), repeating-linear-gradient(transparent 0 31px, rgb(40 60 140 / .12) 31px 32px); }
+  #sheet { padding: 28px 22px 34px 50px; }
+  #sheet:not([class*="t-"]) { --bgi: linear-gradient(90deg, transparent 34px, rgb(200 40 40 / .25) 34px 35px, transparent 35px), repeating-linear-gradient(transparent 0 31px, rgb(40 60 140 / .12) 31px 32px); }
   #sheet .spin { width: 120px; height: 120px; }
   nav a.wide { display: none; }
+  #hello h1 { font-size: 35px; }
+  #hello p { font-size: 14px; margin-top: 10px; }
 }
 @media (prefers-reduced-motion: reduce) { #sheet { transition: none; } }
 </style>
@@ -94,7 +117,7 @@ nav a:hover { background: var(--white); color: var(--ink); }
 <main id="desk" aria-label="Lab bench with five projects">
   <div id="plate"><img src="img/plate.webp" alt=""></div>
   <div id="hello">
-    <h1>Meichel<br>builds <em>sensors</em> &amp; the software around them.</h1>
+    <h1><span class="w-name">Meichel</span><br>builds <em class="w-qcm">sensors</em>, <em class="w-stock">market tools</em> &amp; the <em class="w-soft">software</em> around them.</h1>
     <p>Biomedical engineering student at ITERA, Lampung. Five things I made are lying on my bench. Pick one up; I publish the numbers even when they come out bad.</p>
   </div>
   <div class="pen" id="pen">grab one,<br>throw it
@@ -138,28 +161,28 @@ nav a:hover { background: var(--white); color: var(--ink); }
 
   // ---------- the lab sheets ----------
   const OBJ = [
-    { key: 'qcm', tag: 'QCM sensor', kick: 'Hardware · Jun 2026 · designed + simulated', title: 'QCM Cyclohexane Sensor',
+    { key: 'qcm', acc: '#ff8a3d', tag: 'QCM sensor', kick: 'Hardware · Jun 2026 · designed + simulated', title: 'QCM Cyclohexane Sensor',
       lead: 'A 10 MHz quartz crystal with a polymer coating, kept oscillating by a Pierce circuit. Vapour that sticks to the coating adds mass, and the frequency drops.',
       big: [['0.2264', 'Hz lost per ng/cm² of vapour'], ['22.8×', 'start-up margin in my own solver'], ['93 µW', 'drive level after the fix']],
       list: ['My own Python solver puts it at 10.001410 MHz.', 'It caught the crystal being driven at 213 µW; raising R3 from 1 kΩ to 3.3 kΩ brings that down to 93 µW.', 'Pierce oscillator drawn in EasyEDA Pro and verified in simulation.'],
       links: [['Breathe on it (demo)', '../#qcm-more']] },
-    { key: 'stocksense', tag: 'StockSense', kick: 'Software · Sep 2026 · public on GitHub', title: 'StockSense',
+    { key: 'stocksense', acc: '#ff6a5c', tag: 'StockSense', kick: 'Software · Sep 2026 · public on GitHub', title: 'StockSense',
       lead: 'A self-hosted scanner for the Indonesia Stock Exchange that reports how often it is wrong.',
       big: [['−96.3%', 'what a naive entry rule lost'], ['3,572', 'backtested trades'], ['55', 'liquid IDX stocks']],
       list: ['Five separately audited ML models and foreign-flow tracking.', 'The app shows the failed backtest instead of hiding it.'],
       note: 'yes, it really lost 96.3%. that is the point.',
       links: [['github.com/meicheln/stocksense ↗', 'https://github.com/meicheln/stocksense', 1], ['Replay the backtest', '../#stocksense-more']] },
-    { key: 'rutin', tag: 'Rutin', kick: 'Android app · Sep 2026 · 517 checks passing', title: 'Rutin',
+    { key: 'rutin', acc: '#9fd18a', tag: 'Rutin', kick: 'Android app · Sep 2026 · 517 checks passing', title: 'Rutin',
       lead: 'My whole day in one app: routine, money, thesis, training, and a Claude assistant that logs from plain sentences.',
       big: [['517', 'checks, all passing'], ['0', 'dependencies: one HTML file'], ['90 min', 'gym cap, enforced by a test']],
       list: ['Packaged as an Android app; it works fully offline.', 'The training program\'s safety rules are tests: gym under 90 minutes, basketball under 120, a weekly cap on jump contacts. Break one and the build fails.', 'Reply from the lock screen: its own parser understands "25rb nasi goreng" with no signal.'],
       links: [['Try the lock-screen reply', '../#rutin-more']] },
-    { key: 'depot', tag: 'Depot Air WA', kick: 'Small business · Oct 2026 · running', title: 'Depot Air WA',
+    { key: 'depot', acc: '#7cc8ff', tag: 'Depot Air WA', kick: 'Small business · Oct 2026 · running', title: 'Depot Air WA',
       lead: 'Customers of our refill water depot order on WhatsApp. The app reads the chat, records the order, replies, and fills a daily report in Google Sheets.',
       big: [['19 L', 'one galon'], ['WhatsApp', 'where the orders arrive'], ['Daily', 'report filled in Google Sheets']],
       list: ['Built on Baileys (WhatsApp Web) with a small local dashboard.', 'The same parser and replies run in the demo.'],
       links: [['Send an order (demo)', '../#depot-more']] },
-    { key: 'trading', tag: 'Trading lab', kick: 'Research · Oct 2026 · ongoing', title: 'Trading Research Lab',
+    { key: 'trading', acc: '#e8c46e', tag: 'Trading lab', kick: 'Research · Oct 2026 · ongoing', title: 'Trading Research Lab',
       lead: 'Before trusting an idea with money, I check whether it beats a coin flip.',
       big: [['469', 'trades from my indicator'], ['8', 'pair and timeframe sets'], ['33.3%', 'break-even at 1R risk for 2R']],
       list: ['Every result is compared with a random-walk baseline.', 'Pine Script indicators, MT5 Expert Advisors, Python backtesters, and an MCP server for live market data.'],
@@ -193,6 +216,7 @@ nav a:hover { background: var(--white); color: var(--ink); }
         <ul>${o.list.map(l => `<li>${l}</li>`).join('')}</ul>${o.note ? `<p class="note">${o.note}</p>` : ''}
         <div class="links">${o.links.map(([t, h, ext]) => `<a${ext ? ' target="_blank" rel="noopener"' : ' class="ghost"'} href="${h}">${t}</a>`).join('')}</div>`;
     }
+    sheet.className = b.kind === 'obj' ? 't-' + b.def.key : '';
     sheet.innerHTML = '<button class="x" aria-label="Put it back">×</button>' + html;
     sheet.querySelector('.x').onclick = close;
     sheet.scrollTop = 0;
@@ -214,7 +238,7 @@ nav a:hover { background: var(--white); color: var(--ink); }
   const bodies = [];
   // where things start, as fractions of the screen, so any aspect ratio gets a tidy-messy bench
   const START = [[0.58, 0.46], [0.77, 0.4], [0.9, 0.62], [0.66, 0.74], [0.86, 0.88]];
-  const START_N = [[0.3, 0.52], [0.72, 0.5], [0.27, 0.68], [0.73, 0.7], [0.5, 0.82]];
+  const START_N = [[0.3, 0.57], [0.72, 0.55], [0.27, 0.71], [0.73, 0.73], [0.5, 0.84]];
   const PSTART = [[0.17, 0.88, -9], [0.42, 0.86, 7]], PSTART_N = [[0.3, 0.93, -8], [0.74, 0.95, 6]];
   const at = ([fx, fy]) => { const g = ground(W * fx, H * fy); return [g.x, g.z]; };
 
@@ -223,7 +247,7 @@ nav a:hover { background: var(--white); color: var(--ink); }
       const m = meta[i];
       if (!m) return;   // not rendered yet
       const el = document.createElement('div');
-      el.className = 'body obj';
+      el.className = 'body obj'; el.style.setProperty('--acc', def.acc);
       el.innerHTML = `<img alt=""><button aria-label="Open ${def.tag}"></button><span class="tag">${def.tag}</span>`;
       desk.append(el);
       const frames = [];
@@ -288,7 +312,7 @@ nav a:hover { background: var(--white); color: var(--ink); }
   function tick(now) {
     requestAnimationFrame(tick);
     const dt = Math.min(0.033, (now - prev) / 1000); prev = now;
-    const zFar = ground(cx, narrow ? H * 0.38 : H * 0.3).z, zNear = ground(cx, H - 30).z;
+    const zFar = ground(cx, narrow ? H * 0.45 : H * 0.3).z, zNear = ground(cx, H - 30).z;
     for (const b of bodies) {
       if (b.y > 0 || b.vy) {   // the drop at load, staggered
         if (now - t0 > 250 + bodies.indexOf(b) * 140) { b.vy -= 32 * dt; b.y += b.vy * dt; if (b.y < 0) { b.y = 0; b.vy = Math.abs(b.vy) > 3 ? -b.vy * 0.28 : 0; } }
